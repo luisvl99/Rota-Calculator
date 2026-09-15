@@ -1,0 +1,21 @@
+# --- Lo que genera el programa (se vuelve a crear solo) ---------------------
+Provisional - *.xlsx
+*.copia-*.xlsx
+Informe *.txt
+
+# --- Cuadrantes reales -------------------------------------------------------
+# El Excel de ejemplo (Provisional.xlsx) SÍ va al repositorio: los nombres que
+# lleva son ficticios ("Name Surname1"...).  Si algún día se trabaja con un
+# libro con nombres de verdad, añádelo aquí ANTES de hacer commit: los colores
+# de las celdas son datos de ausencias de personas reales.
+
+# --- Ficheros de trabajo, no del proyecto -----------------------------------
+*.diff
+*.patch
+Claude outputs/
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
