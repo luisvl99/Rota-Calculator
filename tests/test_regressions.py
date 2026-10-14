@@ -321,5 +321,91 @@ class TheAuditor(unittest.TestCase):
         self.assertIn("smallest gap    : 1 day(s)", text)
 
 
+class AMissingMonth(unittest.TestCase):
+
+    def test_the_gap_is_not_linked_across_a_missing_month(self):
+        """Before: the gap with last month was counted against the last earlier
+        sheet that could be read, whichever month it was.  With 'Junio 26' then
+        'Agosto 26' (no July), shifts on June 29-30 still ruled out August 1-2,
+        and a 1 written by hand on August 1 was reported as clashing with "the
+        end of last month"."""
+        wb = book(sheet="Junio 26")
+        for d in (27, 30):
+            wb["Junio 26"].cell(row=row(0), column=col(d)).value = 1
+        book(sheet="Agosto 26", n_days=31, ones=[(0, 1)], wb=wb)
+        with common.saved(wb) as path, common.settings_restored(), \
+                common.quiet() as out:
+            code = R.main(["--options", path + ".none.txt", "--excel", path,
+                           "--sheet", "Agosto 26", "--dry-run",
+                           "--iter", "5000", "--restarts", "1"])
+        text = out.getvalue()
+        self.assertEqual(code, 0, text[-2000:])
+        self.assertIn("NOTE: The last month before 'Agosto 26' is 'Junio 26', "
+                      "not July 2026", text)
+        self.assertNotIn("clashes with their shift at the end of last month",
+                         text)
+        self.assertRegex(text, r"Junio 26 +2 shifts")    # still in the history
+        # consecutive months, and months that cannot be dated, stay linked
+        wb = book(sheet="Julio 26", n_days=31)
+        book(sheet="Diciembre 26", n_days=31, wb=wb)
+        july, december = R.Sheet(wb, "Julio 26"), R.Sheet(wb, "Diciembre 26")
+        self.assertIs(R.gap_link(july, "Agosto 26")[0], july)
+        self.assertIs(R.gap_link(december, "Enero 27")[0], december)
+        self.assertIs(R.gap_link(july, "Rota")[0], july)
+        self.assertIsNone(R.gap_link(december, "Enero 26")[0])
+
+    def test_a_missing_month_breaks_the_link_in_the_audit_too(self):
+        """Before: verify.py checked the gap against the last earlier month,
+        whichever it was.  With 'Junio 26' then 'Agosto 26' (no July), a shift
+        on June 30 and another on August 1 came out as a GAP WITH LAST MONTH
+        failure, although a whole month lies between them."""
+        wb = book(sheet="Junio 26")
+        wb["Junio 26"].cell(row=row(0), column=col(30)).value = 1
+        book(sheet="Agosto 26", n_days=31, ones=[(0, 1)], wb=wb)
+        with common.saved(wb) as path:
+            _, text = common.audit(path, sheet="Agosto 26")
+        self.assertNotIn("GAP WITH LAST MONTH", text)
+        self.assertIn("'Junio 26', which is not the month just before it", text)
+        self.assertIn("previous month  : none ('Junio 26' is not the month "
+                      "before)", text)
+        # with July in place the link is checked as before
+        self.assertTrue(V.is_month_before("Julio 26", "Agosto 26"))
+        self.assertTrue(V.is_month_before("Diciembre", "Enero"))
+        self.assertTrue(V.is_month_before("December 2026", "January 27"))
+        self.assertFalse(V.is_month_before("Diciembre 26", "Enero 26"))
+
+
+class WhatTheMessagesSay(unittest.TestCase):
+
+    def test_the_forced_day_message_gives_the_gap_in_use(self):
+        """Before: with the gap lowered to 2, the explanation of why several
+        doctors were all forced onto the same day still blamed "the 3-day gap",
+        which was not the one in use."""
+        free = (1, 3, 5)
+        wb = book(blocked=[(i, d) for i in range(4) for d in range(1, 31)
+                           if d not in free])
+        for i in range(4):
+            wb["Junio 26"].cell(row=row(i), column=common.COL_DAY_1 - 2) \
+                .value = 3
+        _, pr = common.problem(wb, gap=2)
+        text = "\n".join(e.text for e in pr.check())
+        self.assertIn("on day 1, 4 doctors have to work no matter what", text)
+        self.assertIn("and the 2-day gap, EVERY possible rota", text)
+        self.assertNotIn("3-day gap", text)
+
+    def test_long_names_are_not_cut_in_the_report(self):
+        """Before: the report cut every name at 18 characters, so 'María del
+        Carmen López' and 'María del Carmen Lozano' both came out as 'María del
+        Carmen L', and nobody could tell which line was whose."""
+        names = ["María del Carmen López", "María del Carmen Lozano"] + \
+            ["Doctor %02d" % i for i in range(3, 13)]
+        wb = book(names=names)
+        hist, histT, _, _ = R.build_history(wb, [])
+        h, pr = common.problem(wb)
+        text = R.report(pr, h, common.solve(pr), hist, histT)
+        for n in names[:2]:
+            self.assertRegex(text, r"\n%s +6 " % n)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -48,7 +48,14 @@ if defined PY goto :installed
 echo.
 echo  Trying the official installer from python.org...
 set "TMPEXE=%TEMP%\install-python.exe"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' -OutFile ('{0}\install-python.exe' -f $env:TEMP) } catch { exit 1 }"
+rem  A file left over from an earlier attempt must never be the one that runs.
+if exist "%TMPEXE%" del /f /q "%TMPEXE%" >nul 2>&1
+rem  The installer only runs if Windows says it is signed, the signature is
+rem  intact, and the signer is the Python Software Foundation.  Otherwise it is
+rem  deleted (exit code 2): a proxy or an attacker may have swapped it.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$f = '{0}\install-python.exe' -f $env:TEMP; try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' -OutFile $f } catch { exit 1 }; try { $s = Get-AuthenticodeSignature -FilePath $f; $ok = $s.Status -eq 'Valid' -and $s.SignerCertificate.GetNameInfo('SimpleName', $false) -eq 'Python Software Foundation' } catch { $ok = $false }; if (-not $ok) { Remove-Item -Force -ErrorAction SilentlyContinue $f; exit 2 }"
+if errorlevel 2 goto :bad_installer
+if errorlevel 1 goto :install_failed
 if not exist "%TMPEXE%" goto :install_failed
 echo  Downloaded. Installing...
 "%TMPEXE%" /quiet InstallAllUsers=0 PrependPath=1 Include_pip=1 Include_test=0
@@ -137,6 +144,21 @@ echo     "I need Python 3 installed, with the box
 echo      'Add Python to PATH' ticked."
 echo.
 echo   Installing it by hand from python.org works too.
+echo  ------------------------------------------------------------
+echo.
+pause
+exit /b 1
+
+:bad_installer
+echo.
+echo  ------------------------------------------------------------
+echo   I downloaded the Python installer, but it does not carry a
+echo   valid signature from the Python Software Foundation, so I
+echo   deleted it WITHOUT running it.
+echo.
+echo   The download may have been changed on the way (a company
+echo   proxy can do that). Install Python by hand from python.org,
+echo   or ask IT for it, with the box 'Add Python to PATH' ticked.
 echo  ------------------------------------------------------------
 echo.
 pause

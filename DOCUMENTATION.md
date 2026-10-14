@@ -101,6 +101,14 @@ the official installer from python.org and runs it with
 After installing it does not relaunch the `cmd` session — the new PATH would not
 be visible — it searches again instead, including the direct install paths.
 
+The downloaded installer is **checked before it runs**: `Get-AuthenticodeSignature`
+has to report the signature as `Valid` and the signing certificate's name has to
+be exactly `Python Software Foundation`. Anything else (unsigned, tampered with,
+signed by somebody else) is deleted without being run, and the `.bat` tells the
+user to install Python by hand or ask IT. A leftover `install-python.exe` from an
+earlier attempt is deleted before downloading, so a failed download can never
+end up running an old file.
+
 The file is in **CRLF and UTF-8 without BOM**: a BOM at the start of a `.bat`
 makes `cmd` fail on the first line. It is plain ASCII now that the text is
 English, but `chcp 65001` on line 3 stays, because the workbook's names are not.
@@ -243,6 +251,17 @@ summaries) are skipped with a warning instead of blowing up. The previous month
 the gap is linked to is the last earlier sheet that *could* be read, not the
 immediately preceding one: with a tab in between, that link was silently lost.
 
+That sheet only counts for the gap if it **is the month just before**. When both
+sheet names give month and year (`Junio 26`, or `Junio` plus `YEAR =` in
+`Options.txt`) and they are not consecutive months — `Junio 26` followed by
+`Agosto 26`, with no July — the gap with last month is not applied and a `NOTE:`
+under *1) HISTORY* says so: the end of June says nothing about August 1–2. June
+still counts for the fairness history. If either name cannot be dated, the link
+stays as it was. `verify.py` makes the same decision with its own reading of
+the names (it does not see `Options.txt`; without a year on one side it compares
+the months alone, December → January included) and prints a note instead of
+checking the gap.
+
 "Not a month" means **no grid of day numbers** (or one starting in column A,
 which `verify.py` does not take for a month either), and nothing else. An
 earlier sheet that has the grid but cannot be read — two rows with the same
@@ -266,7 +285,8 @@ result. If any of them failed, nothing is written.
    wins and a warning comes out. The ones marked with **green text** are agreed
    shifts and do not move even when recomputing the whole month (see 3a).
 5. **A 3-day gap** — a `1` on the 7th rules out the 8th and the 9th, **linking
-   with the previous month**. It is the only one that gives: if the month has no
+   with the previous month** (only when it is the month just before: see *The
+   history*). It is the only one that gives: if the month has no
    solution at 3, it drops to 2 on its own and then to 1, with a warning (see
    below).
 

@@ -6,7 +6,7 @@ Ten people, November 2026 and a few absences. Nothing else.
 |---|---|
 | `Rota.xlsx` | **The input.** Column A is how many shifts each person owes, column B the names, and each cell they cannot work is painted (any colour except green). |
 | `Options.txt` | The settings: which sheet, which file, 3 people on weekends. |
-| `Rota - NOVEMBER 26.xlsx` | **The output**, written by `rota.py`. `Rota.xlsx` is never modified. |
+| `Rota - NOVEMBER 26 (expected).xlsx` | **The output** `rota.py` wrote. When you run it yourself it writes `Rota - NOVEMBER 26.xlsx`; the copy kept here has another name so that your run does not overwrite it. `Rota.xlsx` is never modified. |
 | `Report November 26.txt` | The report `rota.py` writes next to it. |
 | `before.png`, `after.png` | The two sheets, drawn by `tools/render_sheet.py`. |
 
@@ -49,5 +49,6 @@ python ../../rota.py
 python ../../verify.py "Rota - NOVEMBER 26.xlsx" "November 26"
 ```
 
-You get the same rota, because `VARIANT = 1` fixes the dice. Change it to 2 and
-you get a different rota that is just as valid.
+You get the same rota as `Rota - NOVEMBER 26 (expected).xlsx`, because
+`VARIANT = 1` fixes the dice. Change it to 2 and you get a different rota that
+is just as valid.

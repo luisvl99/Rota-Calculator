@@ -9,6 +9,10 @@ Informe *.txt
 # names, rebuilt by examples/build_examples.py), so they are let back in.
 !examples/*/Report *.txt
 examples/*/Report * (previous *).txt
+# The output workbook is kept as "Rota - <MONTH> (expected).xlsx".  The one
+# rota.py writes when you run an example yourself is yours, and is ignored.
+examples/*/Rota - *.xlsx
+!examples/*/Rota - * (expected).xlsx
 
 # --- Real rotas ---------------------------------------------------------------
 # The sample workbook (Provisional.xlsx) DOES go in the repository: the names in

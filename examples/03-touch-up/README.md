@@ -52,6 +52,9 @@ python ../../rota.py
 python ../../verify.py "Rota - NOVEMBER 26.xlsx" "November 26"
 ```
 
+`Rota - NOVEMBER 26 (expected).xlsx` is the same touch-up, kept under another
+name so that your run does not overwrite it.
+
 In real use you would not copy the file. You put the generated workbook itself
 in `EXCEL FILE`, and `rota.py` saves the touch-up over it after making a
 `.backup-` copy.

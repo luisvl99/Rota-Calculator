@@ -214,6 +214,52 @@ def previous_sheet(wb, index):
     return None, None, None
 
 
+MONTH_WORDS = {"enero": 1, "january": 1, "febrero": 2, "february": 2,
+               "marzo": 3, "march": 3, "abril": 4, "april": 4, "mayo": 5,
+               "may": 5, "junio": 6, "june": 6, "julio": 7, "july": 7,
+               "agosto": 8, "august": 8, "septiembre": 9, "setiembre": 9,
+               "september": 9, "octubre": 10, "october": 10, "noviembre": 11,
+               "november": 11, "diciembre": 12, "december": 12}
+
+
+def month_of(name):
+    """(year or None, month or None) read from a sheet name.
+
+    'Junio 26' -> (2026, 6);  'August 2026' -> (2026, 8);  'Agosto' -> (None, 8).
+    The month has to be a whole word; a 4-digit number is taken as the year
+    before a 2-digit one."""
+    words, numbers, w, n = [], [], "", ""
+    for ch in str(name).lower() + " ":
+        if ch.isalpha():
+            w += ch
+        elif w:
+            words.append(w)
+            w = ""
+        if ch.isdigit():
+            n += ch
+        elif n:
+            numbers.append(n)
+            n = ""
+    month = next((MONTH_WORDS[x] for x in words if x in MONTH_WORDS), None)
+    year = next((int(x) for x in numbers if len(x) == 4), None)
+    if year is None:
+        year = next((2000 + int(x) for x in numbers if len(x) == 2), None)
+    return year, month
+
+
+def is_month_before(earlier, later):
+    """False only when both names say which month they are and `earlier` is
+    not the one just before `later`.  If a year is missing on either side,
+    the months alone are compared (December -> January counts)."""
+    y1, m1 = month_of(earlier)
+    y2, m2 = month_of(later)
+    if m1 is None or m2 is None:
+        return True
+    if y1 is None or y2 is None:
+        return m2 == m1 % 12 + 1
+    return y2 * 12 + m2 == y1 * 12 + m1 + 1
+
+
 # ---------------------------------------------------------------------------
 # Checking
 # ---------------------------------------------------------------------------
@@ -337,7 +383,15 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
     idx = wb.sheetnames.index(target_sheet)
     prev_name, ws_prev, pos_prev = previous_sheet(wb, idx)
     prev_clashes = 0
-    if ws_prev is None:
+    # With July missing, June's last shifts say nothing about August 1-2:
+    # checking them anyway reported failures that were not there.
+    if ws_prev is not None and not is_month_before(prev_name, target_sheet):
+        notes.append("the last month before '%s' is '%s', which is not the "
+                     "month just before it: I am not checking the gap with "
+                     "last month" % (target_sheet, prev_name))
+        prev_name, ws_prev = "none ('%s' is not the month before)" \
+            % prev_name, None
+    elif ws_prev is None:
         if idx > 0:
             notes.append("no sheet before '%s' is a month: I cannot check the "
                          "link with last month" % target_sheet)

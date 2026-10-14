@@ -16,7 +16,7 @@ the month being made is read as history. One sheet per month, in order.
 |---|---|
 | `Rota.xlsx` | **The input.** October, already filled in, and November, still empty. |
 | `Options.txt` | `MONTH = November 26`: the sheet to fill. |
-| `Rota - NOVEMBER 26.xlsx` | **The output.** October is untouched; November is filled in. |
+| `Rota - NOVEMBER 26 (expected).xlsx` | **The output.** October is untouched; November is filled in. Running `rota.py` yourself writes the same thing to `Rota - NOVEMBER 26.xlsx`. |
 | `Report November 26.txt` | The report. Its totals run over **both** months. |
 | `history.png` | The October sheet. |
 | `fairness.png` | Weekend shifts per person, October + November. |

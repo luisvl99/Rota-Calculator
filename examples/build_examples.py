@@ -17,7 +17,9 @@ what the program really prints.
 
 The output is byte-for-byte reproducible: the solver is seeded, and the
 timestamps inside the .xlsx files are frozen.  A rebuild that changes nothing
-leaves `git status` clean.
+leaves `git status` clean.  The output workbook is kept as
+'Rota - <MONTH> (expected).xlsx', a name rota.py never writes, so that running
+an example by hand does not rewrite it.
 
 Needs matplotlib for the pictures (development only; rota.py does not).
 All the names are made up.
@@ -156,6 +158,24 @@ def output_of(sheet):
     return "Rota - %s.xlsx" % sheet.upper()
 
 
+def expected_of(sheet):
+    """The name the output is committed under.  rota.py never writes it, so
+    running an example by hand adds output_of(sheet), which .gitignore
+    ignores, and leaves the committed copy alone.  Under rota.py's own name it
+    was rewritten with new timestamps inside the zip, and a fresh clone showed
+    it as modified after the quick start."""
+    return "Rota - %s (expected).xlsx" % sheet.upper()
+
+
+def keep_output(folder, sheet):
+    """Freezes what rota.py wrote and moves it to expected_of(sheet)."""
+    out = os.path.join(folder, output_of(sheet))
+    freeze(out)
+    kept = os.path.join(folder, expected_of(sheet))
+    os.replace(out, kept)
+    return kept
+
+
 def report_of(sheet):
     return "Report %s.txt" % sheet
 
@@ -186,8 +206,7 @@ def solve_and_draw(folder, sheet, title_before, title_after,
     draws a box round every cell whose 1 came or went."""
     run([os.path.join(ROOT, "rota.py")], folder)
     before = os.path.join(folder, "Rota.xlsx")
-    after = os.path.join(folder, output_of(sheet))
-    freeze(after)
+    after = keep_output(folder, sheet)
     print("  %s: %s" % (os.path.basename(folder),
                         run([os.path.join(ROOT, "verify.py"), after, sheet],
                             folder).strip().splitlines()[-1].strip()))
@@ -280,7 +299,7 @@ def example_03(solved_folder, sheet):
     """The month of example 01, already solved, with one 1 turned red."""
     folder = os.path.join(HERE, "03-touch-up")
     clean(folder)
-    src = os.path.join(solved_folder, output_of(sheet))
+    src = os.path.join(solved_folder, expected_of(sheet))
     dst = os.path.join(folder, "Rota.xlsx")
     wb = openpyxl.load_workbook(src)
     ws = wb[sheet]
@@ -353,8 +372,7 @@ def example_04():
 
     options(folder, sheet)
     run([os.path.join(ROOT, "rota.py")], folder)
-    after = os.path.join(folder, output_of(sheet))
-    freeze(after)
+    after = keep_output(folder, sheet)
     print("  %s: %s" % (os.path.basename(folder),
                         run([os.path.join(ROOT, "verify.py"), after, sheet],
                             folder).strip().splitlines()[-1].strip()))

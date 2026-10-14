@@ -50,6 +50,7 @@ import random
 import re
 import shutil
 import sys
+import textwrap
 from collections import defaultdict, namedtuple
 
 try:
@@ -900,6 +901,33 @@ def build_history(wb, earlier_sheets, verbose=False):
     return hist, total, last, skipped
 
 
+def gap_link(prev_sheet, name):
+    """(sheet the cross-month gap is counted against, note) for month `name`.
+
+    `prev_sheet` is the last earlier month build_history could read.  It only
+    counts for the gap if it is the month just before: with 'Junio 26' followed
+    by 'Agosto 26' (July missing), the end of June said nothing about August,
+    yet June 29-30 ruled out August 1-2.  When both names give month and year
+    and they are not consecutive, the link is dropped and `note` says why.  If
+    either date cannot be worked out, the link stays as it was.
+    """
+    if prev_sheet is None:
+        return None, None
+    before, now = sheet_date(prev_sheet.name), sheet_date(name)
+    if before is None or now is None:
+        return prev_sheet, None
+    if (now[0] * 12 + now[1]) - (before[0] * 12 + before[1]) == 1:
+        return prev_sheet, None
+    y, m = (now[0], now[1] - 1) if now[1] > 1 else (now[0] - 1, 12)
+    month = next(k for k, v in MONTHS_EN.items() if v == m).capitalize()
+    return None, ("The last month before '%s' is '%s', not %s %d, so I am not "
+                  "applying the gap with last month: the end of '%s' does not "
+                  "rule out any day at the start of '%s'.  If %s %d has a "
+                  "sheet, put it just before '%s' and run again."
+                  % (name, prev_sheet.name, month, y, prev_sheet.name, name,
+                     month, y, name))
+
+
 # =============================================================================
 # 5. MODEL OF THE MONTH TO SOLVE
 # =============================================================================
@@ -1143,7 +1171,7 @@ class Problem:
 
         Hand-written ones are, by definition.  And on top of that, if taking a
         day away leaves no room for their shifts (because of the colours and
-        the 3-day gap), that day is compulsory too even though nothing is
+        the gap in use), that day is compulsory too even though nothing is
         written: no rota of theirs can avoid it.
         """
         forced = set(self.fixed[i])
@@ -1241,10 +1269,11 @@ class Problem:
                 else:
                     lines.append(
                         "%s: needs %d shifts and, with the days they have free "
-                        "(%s) and the 3-day gap, EVERY possible rota of theirs "
-                        "goes through day %d" %
+                        "(%s) and the %d-day gap, EVERY possible rota of "
+                        "theirs goes through day %d" %
                         (self.names[i], self.req[i],
-                         ", ".join(str(x) for x in self.avail_l[i]), d))
+                         ", ".join(str(x) for x in self.avail_l[i]),
+                         self.gap, d))
             loose = [self.names[i] for i in who if d not in self.fixed[i]]
             fix = ("Fix it by removing one of the hand-written ones on day %d, "
                    "or by freeing up another day for %s."
@@ -2068,7 +2097,10 @@ def report(pr, sheet, days, hist, histT):
     ap("  p_b target: " + "  ".join("%s=%.1f%%" % (BLOCK_NAME[b], 100 * p[b])
                                     for b in BLOCKS if tot_b[b]))
     ap("")
-    head = ("%-18s %3s %-14s | " % ("DOCTOR", "N", "days of month")
+    # As wide as the longest name: cut at 18 characters, two names that only
+    # differ further on could not be told apart.
+    wide = max([18] + [len(n) for n in pr.names])
+    head = ("%-*s %3s %-14s | " % (wide, "DOCTOR", "N", "days of month")
             + " ".join("%9s" % BLOCK_NAME[b] for b in BLOCKS)
             + " | %5s %5s" % ("TOT", "greens"))
     ap(head)
@@ -2086,8 +2118,8 @@ def report(pr, sheet, days, hist, histT):
                          if (real or target > 0.4) else "        .")
         v = len(days[i] & pr.green[i])
         worst.append((dev, n))
-        ap("%-18s %3d %-14s | %s | %5d %3d/%d" %
-           (n[:18], len(ds), ",".join(str(x) for x in ds), " ".join(cells),
+        ap("%-*s %3d %-14s | %s | %5d %3d/%d" %
+           (wide, n, len(ds), ",".join(str(x) for x in ds), " ".join(cells),
             pr.T[i], v, len(pr.green[i])))
     ap("")
     ap("  (in brackets: deviation from their proportional share)")
@@ -2432,6 +2464,9 @@ def main(argv=None):
     if skipped and prev_sheet is None and earlier:
         print("   No earlier sheet is a month: starting with no history and no "
               "link to last month.")
+    prev_sheet, note = gap_link(prev_sheet, a.sheet)
+    if note:
+        print("   NOTE: " + "\n         ".join(textwrap.wrap(note, 68)))
 
     print("\n2) READING SHEET '%s'" % a.sheet)
     try:

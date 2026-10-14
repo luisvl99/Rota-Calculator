@@ -43,3 +43,6 @@ cd examples/02-holidays-and-preferences
 python ../../rota.py
 python ../../verify.py "Rota - DECEMBER 26.xlsx" "December 26"
 ```
+
+`Rota - DECEMBER 26 (expected).xlsx` is the same rota, kept under another name
+so that your run does not overwrite it.

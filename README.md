@@ -18,7 +18,8 @@ python ../../rota.py
 ```
 
 That reads `Rota.xlsx` and `Options.txt` in that folder and writes
-`Rota - NOVEMBER 26.xlsx` next to them. You start from this:
+`Rota - NOVEMBER 26.xlsx` next to them (the folder already holds the same rota
+as `Rota - NOVEMBER 26 (expected).xlsx`, to compare with). You start from this:
 
 ![Before: ten names, the shifts each one owes, and the days they cannot work painted in](examples/01-basic/before.png)
 
@@ -120,7 +121,7 @@ Nothing else needed.
 pip install openpyxl
 python rota.py                        # options come from Options.txt
 python rota.py --dry-run              # compute and report, write no workbook
-python verify.py "examples/01-basic/Rota - NOVEMBER 26.xlsx" "November 26"
+python verify.py "examples/01-basic/Rota - NOVEMBER 26 (expected).xlsx" "November 26"
 python tests/run.py                   # the test suite
 ```
 
@@ -175,7 +176,7 @@ stop being a second opinion.
 That matters more than usual here, because of the disclosure below.
 
 ```
-$ python verify.py "examples/02-holidays-and-preferences/Rota - DECEMBER 26.xlsx" "December 26"
+$ python verify.py "examples/02-holidays-and-preferences/Rota - DECEMBER 26 (expected).xlsx" "December 26"
 Independent check of 'December 26'  (10 doctors, 31 days)
   gap demanded    : 3 day(s)
   smallest gap    : 3 day(s) between two shifts of the same person
