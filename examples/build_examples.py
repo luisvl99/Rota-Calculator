@@ -8,9 +8,10 @@ Rebuilds every example from nothing:
 For each folder it writes the input workbook and Options.txt, runs rota.py on
 them exactly as a user would (from inside the folder), audits the result with
 verify.py, and draws before.png and after.png with tools/render_sheet.py.  It
-also draws examples/legend.png, and for 04-history the October sheet
+also draws examples/legend.png, for 04-history the October sheet
 (history.png) and the two pictures of tools/draw_history.py (fairness.png,
-boundary.png).  The README.md of each folder is written by
+boundary.png), and docs/social-preview.png from example 01
+(tools/social_preview.py).  The README.md of each folder is written by
 hand and is not touched -- but every line quoted in one of its ```text blocks
 is checked against that example's report, so the prose cannot drift away from
 what the program really prints.
@@ -21,7 +22,10 @@ leaves `git status` clean.  The output workbook is kept as
 'Rota - <MONTH> (expected).xlsx', a name rota.py never writes, so that running
 an example by hand does not rewrite it.
 
-Needs matplotlib for the pictures (development only; rota.py does not).
+Needs matplotlib for the pictures (development only; rota.py does not).  The
+versions are pinned in examples/requirements.txt: with others the pictures can
+come out a few bytes different, and the CI check that the committed examples
+are up to date would fail.
 All the names are made up.
 """
 import calendar
@@ -34,8 +38,13 @@ import sys
 import tempfile
 import zipfile
 
-import openpyxl
-from openpyxl.styles import Font, PatternFill
+# openpyxl writes slightly different XML when lxml happens to be installed.
+# Turned off here, and in the rota.py and verify.py it runs (they inherit the
+# environment), so the bytes do not depend on what else is on the machine.
+os.environ["OPENPYXL_LXML"] = "False"
+
+import openpyxl                         # noqa: E402
+from openpyxl.styles import Font, PatternFill  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -43,6 +52,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import draw_history                     # noqa: E402
 import render_sheet                     # noqa: E402
+import social_preview                   # noqa: E402
 
 # --- colours (the same ones tools/render_sheet.py uses for the legend) -------
 RED = "FFFF0000"           # holiday (fill, weekday row) / veto (font of a 1)
@@ -121,7 +131,9 @@ def fill_month(ws, year, mon, quotas, holidays=(), cannot=(), greens=(),
 
 def freeze(path):
     """Pins every timestamp inside an .xlsx (zip entry dates and the
-    created/modified properties) so the same workbook gives the same bytes."""
+    created/modified properties), and the zip fields that record the
+    operating system and file permissions, so the same workbook gives the same
+    bytes whatever the operating system."""
     with zipfile.ZipFile(path) as z:
         parts = [(i, z.read(i.filename)) for i in z.infolist()]
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -131,7 +143,8 @@ def freeze(path):
                               rb"\g<1>2026-01-01T00:00:00Z", data)
             zi = zipfile.ZipInfo(info.filename, FROZEN)
             zi.compress_type = zipfile.ZIP_DEFLATED
-            zi.external_attr = info.external_attr
+            zi.create_system = 0                # "made on MS-DOS", on any OS
+            zi.external_attr = 0o600 << 16      # openpyxl's usual value
             z.writestr(zi, data)
 
 
@@ -408,6 +421,7 @@ def main():
     example_03(folder, sheet)
     example_04()
     render_sheet.draw_legend(os.path.join(HERE, "legend.png"))
+    social_preview.draw()
     print("All examples rebuilt.")
     return 0
 

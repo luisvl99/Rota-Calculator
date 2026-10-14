@@ -1,5 +1,9 @@
 # Hospital on-call rota generator
 
+[![tests](https://github.com/luisvl99/Rota-Calculator/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/luisvl99/Rota-Calculator/actions/workflows/tests.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![python: 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)](#requirements)
+
 Fills in a monthly on-call rota for a hospital department, straight into the
 Excel sheet the department already uses. You colour in the cells, say how many
 shifts each person owes, double-click a `.bat`, and ten seconds later you have a
@@ -8,11 +12,16 @@ and public holidays fairly across the year.
 
 It is a real tool, in real use, for a rota of ~27 doctors over ~31 days.
 
+**Download for Windows, no coding needed:**
+[Rota-Calculator.zip](https://github.com/luisvl99/Rota-Calculator/releases/latest/download/Rota-Calculator.zip)
+from the [latest release](https://github.com/luisvl99/Rota-Calculator/releases/latest).
+Unzip it and open `START HERE.txt`.
+
 ## Quick start in 60 seconds
 
 ```bash
-git clone https://github.com/luisvl99/Hospital-Shift-Scheduler.git
-cd Hospital-Shift-Scheduler/examples/01-basic
+git clone https://github.com/luisvl99/Rota-Calculator.git
+cd Rota-Calculator/examples/01-basic
 pip install openpyxl
 python ../../rota.py
 ```
@@ -65,7 +74,8 @@ The 3-day gap crosses months too: a shift on October 30 rules out November 1.
 
 Each folder has the input, the options, the output, the report and a README
 saying what to look at. All the names are made up. Every example and picture is
-rebuilt by `python examples/build_examples.py`, never edited by hand.
+rebuilt by `python examples/build_examples.py`, never edited by hand, and CI
+fails if a rebuild would change any of them.
 
 ### What happens when you run it
 
@@ -109,9 +119,11 @@ of it and writes the `1`s back in.
 
 - Python 3.8+
 - `openpyxl` (the only dependency)
-- `matplotlib`, only to redraw the examples and the pictures in this README
-  (`python examples/build_examples.py`, which uses `tools/render_sheet.py` and
-  `tools/draw_history.py`)
+- `matplotlib`, only to redraw the examples and the pictures in this README:
+  `pip install -r examples/requirements.txt`, then
+  `python examples/build_examples.py` (which uses `tools/render_sheet.py` and
+  `tools/draw_history.py`). The versions are pinned so the pictures come out
+  byte for byte the same on every machine.
 
 On Windows, `GENERATE ROTA.bat` finds Python, offers to install it if it is
 missing (per-user, no admin rights), installs `openpyxl`, and runs the thing.
@@ -193,7 +205,9 @@ Pass a third argument to audit a month generated with the gap relaxed:
 
 ## Tests
 
-109 checks, about 30 seconds, standard library only — no pytest.
+Over a hundred checks, about a minute, standard library only — no pytest. CI
+runs them on Windows and Linux, with Python 3.8 and 3.13, on every push to
+`main` and every pull request.
 
 ```bash
 python tests/run.py

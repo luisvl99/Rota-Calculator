@@ -1,0 +1,56 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        # The oldest the README promises, and the newest.
+        python: ["3.8", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install openpyxl (the only dependency)
+        run: python -m pip install openpyxl
+      - name: Run the tests
+        run: python tests/run.py -q
+
+  examples:
+    # Every example and every picture in the README is produced by
+    # examples/build_examples.py.  Rebuilding them must change nothing; if it
+    # does, someone changed rota.py (or the examples) and forgot to rebuild.
+    name: examples and pictures are up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the pinned versions
+        run: python -m pip install -r examples/requirements.txt
+      - name: Rebuild the examples
+        run: python examples/build_examples.py
+      - name: Check that nothing changed
+        run: |
+          changed="$(git status --porcelain)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git diff --stat
+            echo "::error::The examples are out of date. Run 'pip install -r examples/requirements.txt' and 'python examples/build_examples.py', then commit what changed."
+            exit 1
+          fi
+          echo "The examples match what is committed."

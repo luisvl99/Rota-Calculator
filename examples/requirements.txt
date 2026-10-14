@@ -1,0 +1,13 @@
+# Only to rebuild the examples and the README pictures:
+#
+#     pip install -r examples/requirements.txt
+#     python examples/build_examples.py
+#
+# rota.py and verify.py need nothing but openpyxl.  These versions are pinned
+# because the build must give the same bytes everywhere: CI rebuilds the
+# examples and fails if anything differs from what is committed.  Raise them
+# all together, rebuild, and commit the new pictures in the same commit.
+openpyxl==3.1.5
+matplotlib==3.8.0
+pillow==10.1.0
+numpy==1.26.4
