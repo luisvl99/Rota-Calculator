@@ -47,8 +47,12 @@ THEME = {0: "FFFFFF", 1: "000000", 2: "E7E6E6", 3: "44546A", 4: "4472C4",
          10: "0563C1", 11: "954F72"}
 
 # Labels that close the list of doctors (the totals rows at the foot).  The
-# Spanish ones are what the real workbook says.
-CLOSERS = ("TOTAL", "DEBER", "SUMA", "SUGERENC", "SHOULD", "SUM", "SUGGEST")
+# Spanish ones are what the real workbook says.  Only the first word of the
+# label counts, and it has to be the WHOLE word: "TOTAL GUARDIAS MES" closes the
+# list, a doctor called "Sumner, John" does not.
+CLOSERS = {"TOTAL", "TOTALES", "DEBERÍA", "DEBERIA", "SUMA", "SUGERENCIA",
+           "SUGERENCIAS", "SHOULD", "SUM", "SUGGESTION", "SUGGESTIONS"}
+SHOULD_LABELS = {"DEBERÍA", "DEBERIA", "SHOULD"}
 
 NORMAL_GAP = 3
 
@@ -142,6 +146,16 @@ def locate(ws):
     return best
 
 
+def first_word(text):
+    """'TOTAL GUARDIAS MES' -> 'TOTAL';  'Sumner, John' -> 'SUMNER'."""
+    word = ""
+    for ch in str(text).strip().upper():
+        if not ch.isalpha():
+            break
+        word += ch
+    return word
+
+
 def read_rows(ws, row, col1):
     """[(row, name)] of the doctors, stopping at the first totals row."""
     rows = []
@@ -154,7 +168,7 @@ def read_rows(ws, row, col1):
             r += 1
             continue
         t = str(v).strip()
-        if t.upper().startswith(CLOSERS):
+        if first_word(t) in CLOSERS:
             break
         empty = 0
         rows.append((r, t))
@@ -166,7 +180,7 @@ def read_should(ws, row, col1, n):
     """{day: n_doctors} from the 'Should' row, if the sheet has one."""
     for r in range(row + 1, (ws.max_row or 0) + 1):
         v = ws.cell(row=r, column=col1 - 1).value
-        if isinstance(v, str) and v.strip().upper().startswith(("DEBER", "SHOULD")):
+        if isinstance(v, str) and first_word(v) in SHOULD_LABELS:
             out = {}
             for d in range(1, n + 1):
                 x = ws.cell(row=r, column=col1 + d - 1).value

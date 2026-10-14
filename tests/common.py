@@ -10,6 +10,7 @@ starts by calling it.
 """
 import contextlib
 import copy
+import datetime
 import io
 import os
 import shutil
@@ -20,6 +21,10 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Workbooks frozen for the tests.  The sample Provisional.xlsx at the root is
+# the user's to edit, so no test may depend on what it happens to contain.
+FIXTURES = os.path.join(ROOT, "tests", "fixtures")
+TOUCHUP_BOOK = os.path.join(FIXTURES, "touchup_agosto.xlsx")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
@@ -50,15 +55,18 @@ def col(d, col1=COL_DAY_1):
     return col1 + d - 1
 
 
-def book(sheet="Mayo 26", n_days=30, doctors=12, quota=6, col1=COL_DAY_1,
+def book(sheet="Junio 26", n_days=30, doctors=12, quota=6, col1=COL_DAY_1,
          letters=True, holidays=(), greens=(), blocked=(), ones=(),
          agreed=(), vetoes=(), names=None, wb=None):
     """A synthetic month ready for `Sheet` to read.
 
     `greens`, `blocked`, `ones`, `agreed` and `vetoes` are lists of pairs
-    (doctor index, day).  By default you get a 30-day month starting on a
-    Monday, with 12 doctors on 6 shifts each: 72 in total, which fit easily
+    (doctor index, day).  By default you get June 2026: a 30-day month starting
+    on a Monday, with 12 doctors on 6 shifts each: 72 in total, which fit easily
     inside the 2-3 doctors a day coverage.
+
+    The letters follow the real calendar of the month in the sheet name, as
+    `Sheet` demands; with no month and year in the name, day 1 is a Monday.
     """
     if wb is None:
         wb = openpyxl.Workbook()
@@ -67,10 +75,12 @@ def book(sheet="Mayo 26", n_days=30, doctors=12, quota=6, col1=COL_DAY_1,
     else:
         ws = wb.create_sheet(sheet)
 
+    when = R.sheet_date(sheet)
+    first = datetime.date(when[0], when[1], 1).weekday() if when else 0
     for d in range(1, n_days + 1):
         if letters:
             ws.cell(row=LETTER_ROW, column=col(d, col1)).value = \
-                WEEK_LETTERS[(d - 1) % 7]
+                WEEK_LETTERS[(first + d - 1) % 7]
         ws.cell(row=DAY_ROW, column=col(d, col1)).value = d
 
     for d in holidays:
@@ -101,7 +111,7 @@ def book(sheet="Mayo 26", n_days=30, doctors=12, quota=6, col1=COL_DAY_1,
     return wb
 
 
-def problem(wb, sheet="Mayo 26", earlier=(), **kw):
+def problem(wb, sheet="Junio 26", earlier=(), **kw):
     """(Sheet, Problem) already built, with the history of the sheets given."""
     hist, histT, prev, _ = R.build_history(wb, list(earlier))
     h = R.Sheet(wb, sheet)
@@ -142,8 +152,8 @@ def quiet():
 # them while reading Options.txt.  A test that calls `main()` has to put them
 # back or it contaminates the ones that follow.
 _SETTINGS = ("SEED", "IDEAL_GAP", "RELAX_GAP", "GREEN_BONUS",
-             "COVERAGE_BY_BLOCK", "MANUAL_HOLIDAYS", "DEFAULT_YEAR",
-             "ITERATIONS", "RESTARTS")
+             "COVERAGE_BY_BLOCK", "MANUAL_HOLIDAYS", "LAST_DAY_IS_PRE_HOLIDAY",
+             "DEFAULT_YEAR", "ITERATIONS", "RESTARTS")
 
 
 @contextlib.contextmanager
@@ -156,7 +166,7 @@ def settings_restored():
             setattr(R, k, v)
 
 
-def audit(path, sheet="Mayo 26", gap=3, minimum=2, maximum=3):
+def audit(path, sheet="Junio 26", gap=3, minimum=2, maximum=3):
     """Runs verify.py on a file.  Returns (exit code, text)."""
     with quiet() as buf:
         code = V.main(path, sheet, minimum=minimum, maximum=maximum, gap=gap)

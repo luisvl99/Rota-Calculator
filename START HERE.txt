@@ -160,7 +160,16 @@ The program always explains the reason.  The three usual ones:
   "Sheet ... has two rows with the same name"
         -> The program uses the name to link each person to earlier months, so
            there cannot be two the same or their shifts would get mixed up.
-           Change one: add the initial of the second surname.
+           Change one: add the initial of the second surname.  If it says the
+           sheet "comes before the month being computed", the problem is in an
+           earlier month: it has to be fixed there too, because that month
+           counts for the history.
+
+  "the letter row says day 1 is a Monday ('L'), but 1 May 2026 is a Friday"
+        -> The letters L M X J V S D above the day numbers do not match the
+           month in the sheet name.  Usually the sheet was copied from last
+           month and the letters were left as they were.  Fix the letters (or
+           the sheet name, if that is what is wrong) and run it again.
 
   "Skipping sheet Xxxx, it does not look like a month"
         -> Not an error, a warning: the workbook has a tab that is not a rota

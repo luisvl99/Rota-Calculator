@@ -109,7 +109,7 @@ class TheIndependentAuditor(unittest.TestCase):
 
     def test_catches_a_shift_put_by_hand_on_a_coloured_cell(self):
         wb, _, _, _ = self._write(blocked=[(2, 10)])
-        wb["Mayo 26"].cell(row=row(2), column=col(10)).value = 1
+        wb["Junio 26"].cell(row=row(2), column=col(10)).value = 1
         with common.saved(wb) as path:
             code, text = common.audit(path)
         self.assertEqual(code, 1)
@@ -118,7 +118,7 @@ class TheIndependentAuditor(unittest.TestCase):
     def test_catches_an_uncovered_day(self):
         wb, _, _, days = self._write()
         for i in range(12):                       # empty day 15 completely
-            wb["Mayo 26"].cell(row=row(i), column=col(15)).value = None
+            wb["Junio 26"].cell(row=row(i), column=col(15)).value = None
         with common.saved(wb) as path:
             code, text = common.audit(path)
         self.assertEqual(code, 1)
@@ -127,7 +127,7 @@ class TheIndependentAuditor(unittest.TestCase):
     def test_catches_a_quota_that_does_not_add_up(self):
         wb, _, _, days = self._write()
         first = sorted(days[0])[0]
-        wb["Mayo 26"].cell(row=row(0), column=col(first)).value = None
+        wb["Junio 26"].cell(row=row(0), column=col(first)).value = None
         with common.saved(wb) as path:
             code, text = common.audit(path)
         self.assertEqual(code, 1)
@@ -137,7 +137,7 @@ class TheIndependentAuditor(unittest.TestCase):
         wb, _, _, days = self._write()
         # Doctor 01 gets an extra shift right next to their first one
         first = sorted(days[0])[0]
-        wb["Mayo 26"].cell(row=row(0), column=col(first + 1)).value = 1
+        wb["Junio 26"].cell(row=row(0), column=col(first + 1)).value = 1
         with common.saved(wb) as path:
             code, text = common.audit(path)
         self.assertEqual(code, 1)
@@ -147,7 +147,7 @@ class TheIndependentAuditor(unittest.TestCase):
         names = ["Ann", "Ann"] + ["Doctor %02d" % i for i in range(3, 13)]
         wb = book()
         for i, n in enumerate(names):
-            wb["Mayo 26"].cell(row=row(i), column=common.COL_DAY_1 - 1).value = n
+            wb["Junio 26"].cell(row=row(i), column=common.COL_DAY_1 - 1).value = n
         with common.saved(wb) as path:
             code, text = common.audit(path)
         self.assertEqual(code, 1)
@@ -166,24 +166,24 @@ class TheLinkWithThePreviousMonth(unittest.TestCase):
     """Rule 5 does not stop on day 1: it counts the end of last month."""
 
     def _two_months(self, previous_days, **kw):
-        wb = book(sheet="Abril 26", n_days=30)
+        wb = book(sheet="Mayo 26", n_days=31)
         for i, dd in previous_days.items():
             for d in dd:
-                wb["Abril 26"].cell(row=row(i), column=col(d)).value = 1
-        book(sheet="Mayo 26", wb=wb, **kw)
+                wb["Mayo 26"].cell(row=row(i), column=col(d)).value = 1
+        book(sheet="Junio 26", wb=wb, **kw)
         return wb
 
-    def test_the_30th_of_last_month_blocks_the_1st_and_the_2nd(self):
-        wb = self._two_months({0: [30]})
-        h, pr = common.problem(wb, sheet="Mayo 26", earlier=["Abril 26"])
+    def test_the_31st_of_last_month_blocks_the_1st_and_the_2nd(self):
+        wb = self._two_months({0: [31]})
+        h, pr = common.problem(wb, sheet="Junio 26", earlier=["Mayo 26"])
         self.assertEqual(pr.carry[0], {1, 2})
         self.assertNotIn(1, pr.avail[0])
         self.assertNotIn(2, pr.avail[0])
         self.assertIn(3, pr.avail[0])
 
     def test_the_generated_rota_respects_it(self):
-        wb = self._two_months(dict((i, [29, 30]) for i in range(4)))
-        h, pr = common.problem(wb, sheet="Mayo 26", earlier=["Abril 26"])
+        wb = self._two_months(dict((i, [30, 31]) for i in range(4)))
+        h, pr = common.problem(wb, sheet="Junio 26", earlier=["Mayo 26"])
         days = common.solve(pr)
         for i in range(4):
             self.assertFalse({1, 2} & days[i], sorted(days[i]))
@@ -191,8 +191,8 @@ class TheLinkWithThePreviousMonth(unittest.TestCase):
     def test_a_hand_written_one_that_clashes_is_kept_but_announced(self):
         # deliberate exception to rule 5: if a person wrote it, it stays, but it
         # has to be listed as a tight shift
-        wb = self._two_months({0: [30]}, ones=[(0, 1)])
-        h, pr = common.problem(wb, sheet="Mayo 26", earlier=["Abril 26"])
+        wb = self._two_months({0: [31]}, ones=[(0, 1)])
+        h, pr = common.problem(wb, sheet="Junio 26", earlier=["Mayo 26"])
         self.assertEqual(pr.carry_forgiven[0], {1})
         self.assertEqual(pr.carry[0], {2})
         days = common.solve(pr)
@@ -202,8 +202,8 @@ class TheLinkWithThePreviousMonth(unittest.TestCase):
         self.assertTrue(any("by hand" in t for t in tight), tight)
 
     def test_last_month_s_history_counts_towards_the_share(self):
-        wb = self._two_months({0: [4, 11, 18, 25]})
-        hist, histT, prev, _ = R.build_history(wb, ["Abril 26"])
+        wb = self._two_months({0: [7, 14, 21, 28]})
+        hist, histT, prev, _ = R.build_history(wb, ["Mayo 26"])
         self.assertEqual(histT["Doctor 01"], 4)
         self.assertEqual(hist["Doctor 01"]["THU"], 4)        # all four Thursdays
 

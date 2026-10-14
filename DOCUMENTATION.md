@@ -34,7 +34,7 @@ out of `Options.txt` is understood in both languages:
 |---|---|
 | Sheet names | Spanish and English month names (`MONTHS_ES`, `MONTHS_EN`) |
 | Weekday letter row | `L M X J V S D`, plus `MO TU WE TH FR SA SU` |
-| Row that closes the doctor list | `TOTAL`, `DEBER`, `SUMA`, `SUGERENC`, `SHOULD`, `SUM`, `SUGGEST` |
+| Row that closes the doctor list | `TOTAL`, `TOTALES`, `DEBERÍA`, `SUMA`, `SUGERENCIAS`, `SHOULD`, `SUM`, `SUGGESTIONS` (as whole words) |
 | The `Should` row | `Debería` or `Should` |
 | Block column headers | `LMX`, `J`, `V`, `S-D`, `PREFESTIVO`, `FESTIVO` and the English forms (`HEADER_ALIASES`) |
 | `Options.txt` keys | `MES`/`MONTH`, `CALIDAD`/`QUALITY`, … (`OPTION_ALIASES`) |
@@ -133,13 +133,23 @@ in September, October and whatever comes next.
 | Day grid | Looks for the row with consecutive `1, 2, 3, …` (28 or more) |
 | Names | The column immediately left of day 1 |
 | Monthly quota | The column left of the names |
-| Days of the week | The letter row `L M X J V S D` above the numbers. If it does not exist (as in Junio), it works them out from the real date |
-| Doctors | Rows downwards until the first that **starts** with `TOTAL`, `DEBER`, `SUMA`, `SUGERENC`, `SHOULD`, `SUM` or `SUGGEST` (tolerates 3 blank rows) |
+| Days of the week | The letter row `L M X J V S D` above the numbers, checked against the real date when the sheet name gives the month and year. If the row does not exist (as in Junio), it works them out from the real date |
+| Doctors | Rows downwards until the first whose label **begins with the word** `TOTAL`, `DEBERÍA`, `SUMA`, `SUGERENCIAS`, `SHOULD`, `SUM` or `SUGGESTIONS` (tolerates 3 blank rows) |
 | Block columns | Reads the headers. The first group is *THIS MONTH*, the second *SO FAR* |
 
-Comparing with `startswith` rather than equality is intentional: with equality, a
-row labelled `TOTAL GUARDIAS MES` did not close the list and slipped in as one
-more doctor, quota and all.
+The label is compared by its first words, not as a whole: with equality, a row
+labelled `TOTAL GUARDIAS MES` did not close the list and slipped in as one more
+doctor, quota and all. But they are compared as **whole words**: with a plain
+`startswith`, a doctor called `Sumner, John` ended the list (it starts with
+`sum`), and so did `Shoulders` or `Totten` — silently, in both `rota.py` and
+`verify.py`. `Shoulders` was even taken for the `Should` row.
+
+If the sheet name says the month and year (`Mayo 26`, or `Agosto` with `YEAR =
+2026` in `Options.txt`), the **letter row has to agree with the calendar**. A
+sheet copied from last month with the letters left as they were would otherwise
+put every weekend on the wrong days, and with them the blocks and the weekend
+coverage. The program stops and says which day is wrong: *the letter row says
+day 1 is a Monday ('L'), but 1 May 2026 is a Friday*.
 
 **The names are the join key** between months, so two rows with the same name in
 one sheet are a hard error: they would merge unnoticed and the carry-over from
@@ -151,6 +161,12 @@ space).
 If the grid starts in **column A** there is nowhere to read the names from, and
 without checking, openpyxl blew up with a `Row or column values must be at least
 1` that means nothing to anybody. Now it is detected and explained.
+
+On the way out, the row of **per-day totals** gets each day's number of doctors
+if its label begins with `TOTAL GUARDIA(S)` or `TOTAL SHIFT(S)`, in any case and
+with any words after it (or if the row under the last doctor is empty). A cell
+there that already holds a formula (`=SUM(…)`) is left alone: it adds up by
+itself, and a number written over it would replace it for good.
 
 ### The colours
 
@@ -194,8 +210,17 @@ has a tab called `Julio 26 ` with a trailing space nobody can see.
 empty**: they are data about one particular hospital, not about the program, and
 having them in there was what stopped this being publishable as it stood.
 
-If day 1 of the next month is a holiday, the last day of this one is a
-pre-holiday → `LAST_DAY_IS_PRE_HOLIDAY`.
+If day 1 of the next month is a holiday (1 January, 1 May, 1 November…), the
+last day of this one is a pre-holiday. The program cannot see it when next
+month's sheet does not exist yet, so it is declared in `Options.txt`, by sheet:
+
+```
+MONTHS ENDING ON A PRE-HOLIDAY = Diciembre 26; Abril 27
+```
+
+It counts both for the month being computed and for the history of earlier
+ones, and because it names the sheet it can stay in `Options.txt` from one month
+to the next without spilling over. In the code it fills `LAST_DAY_IS_PRE_HOLIDAY`.
 
 For a sheet called just `Agosto` — with no year — and **without** a letter row,
 the program cannot work out the days of the week. `YEAR = 2026` in `Options.txt`
@@ -217,6 +242,15 @@ Earlier sheets that are **not a month** (cover pages, templates, yearly
 summaries) are skipped with a warning instead of blowing up. The previous month
 the gap is linked to is the last earlier sheet that *could* be read, not the
 immediately preceding one: with a tab in between, that link was silently lost.
+
+"Not a month" means **no grid of day numbers** (or one starting in column A,
+which `verify.py` does not take for a month either), and nothing else. An
+earlier sheet that has the grid but cannot be read — two rows with the same
+name, a letter row that contradicts the calendar — **stops the program** and
+says why. Skipping it, as it used to, left that month out of the history and
+linked the gap to the month before it, all behind a one-line warning. If such a
+sheet really is not a month (a template with day numbers, say), move it after
+the month being computed: only the sheets before it are read.
 
 ---
 
@@ -583,7 +617,7 @@ section `1. CONFIGURATION`:
 | `MIN_PER_DAY`, `MAX_PER_DAY` | 2 and 3 |
 | `BLOCK_WEIGHT` | Raise one to make that block's share stricter |
 | `FAIRNESS_NORMALISATION` | `"none"` (current) or `"per_doctor"`, which divides by `T_i` and favours whoever does few shifts |
-| `MANUAL_HOLIDAYS`, `MANUAL_SHEET_DATE` | Empty; `Options.txt` fills them |
+| `MANUAL_HOLIDAYS`, `MANUAL_SHEET_DATE`, `LAST_DAY_IS_PRE_HOLIDAY` | Empty; `Options.txt` fills them |
 | `GREEN_LEVELS`, `QUALITY_LEVELS` | What each word in `Options.txt` means |
 | `SEED` | The base that `VARIANT` adds 7919 × n to |
 | `IDEAL_GAP` | The normal gap: 3 days |
@@ -605,8 +639,11 @@ section `1. CONFIGURATION`:
    have to read it).
 5. Check that the number of day columns matches the days the month has. Without a
    letter row, the month is worked out from the sheet name and a mismatch is
-   detected and explained; with a letter row, there is no way to tell.
-6. Change `MONTH` in `Options.txt`.
+   detected and explained. With a letter row, the letters are checked against
+   the calendar whenever the sheet name says the month and year (`Septiembre
+   26`): letters left over from the sheet you copied are caught.
+6. Change `MONTH` in `Options.txt`. If day 1 of the following month is a
+   holiday, add this month to `MONTHS ENDING ON A PRE-HOLIDAY`.
 7. Double-click `GENERATE ROTA.bat`.
 
 The history chains itself: it takes every sheet before the one asked for,

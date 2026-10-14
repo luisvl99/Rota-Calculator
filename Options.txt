@@ -154,6 +154,22 @@ HOLIDAYS IN OTHER MONTHS =
 
 
 #------------------------------------------------------------------------------
+# MONTHS ENDING ON A PRE-HOLIDAY
+#------------------------------------------------------------------------------
+# The day before a holiday is a pre-holiday, but when the holiday is day 1 of
+# the NEXT month (1 January, 1 May, 1 November...) the program cannot see it:
+# that sheet usually does not exist yet.  Write here the sheets whose LAST day
+# is the eve of a holiday, separated with semicolons:
+#
+#       MONTHS ENDING ON A PRE-HOLIDAY = Diciembre 26; Abril 27
+#
+# It can stay written from one month to the next: it only affects the sheets
+# it names.  The sheet name ignores capitals and extra spaces.
+
+MONTHS ENDING ON A PRE-HOLIDAY =
+
+
+#------------------------------------------------------------------------------
 # YEAR
 #------------------------------------------------------------------------------
 # Hardly ever needed.  Only if a sheet is named with the month alone ("Agosto",

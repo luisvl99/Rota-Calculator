@@ -5,7 +5,7 @@ not produce an error on screen: it produces a rota **that looks correct** and
 that somebody publishes. So these checks concentrate on what can break silently,
 not on pushing a coverage percentage up.
 
-109 checks, about 30 seconds, standard library only.
+115 checks, about 30 seconds, standard library only.
 
 ---
 
@@ -46,11 +46,11 @@ test_in_touchup_mode_it_counts_the_changes_right ... ok
 test_a_true_in_the_quota_column_is_not_a_shift ... ok
 
 ----------------------------------------------------------------------
-Ran 109 tests in 33.9s
+Ran 115 tests in 30.3s
 
 OK
 ======================================================================
- 109 checks, all correct  (33.9 s)
+ 115 checks, all correct  (30.3 s)
 ======================================================================
 ```
 
@@ -80,7 +80,9 @@ there already tells you what it is without opening the file.
 **No check writes into the project folder.** The test workbooks are built in
 memory and, when they have to be saved, they go to a temporary directory that is
 deleted afterwards. `Provisional.xlsx` is copied before anything touches it, and
-there is a test that checks exactly that.
+there is a test that checks exactly that. The tests that need a real, filled-in
+month use the frozen copy in `fixtures/` instead, because the sample workbook is
+the user's to edit.
 
 ---
 
@@ -93,8 +95,9 @@ there is a test that checks exactly that.
 | `test_search.py` | 13 | The simulated annealing and its incremental counters |
 | `test_rules.py` | 22 | The five hard constraints and the independent auditor |
 | `test_options.py` | 24 | `Options.txt`, the command line and the whole program |
-| `test_regressions.py` | 11 | One test per bug already fixed, so it cannot come back |
+| `test_regressions.py` | 17 | One test per bug already fixed, so it cannot come back |
 | `common.py` | — | The test-sheet factory and the shared helpers |
+| `fixtures/` | — | Frozen workbooks: `touchup_agosto.xlsx` is the sample `Agosto` with 2 vetoes and 7 agreed shifts |
 | `run.py` | — | The runner |
 
 ---
@@ -203,8 +206,8 @@ both by `verify()` (inside the generator) and by `verify.py` (the independent
 auditor, re-reading the saved file, with its own code and its own exit codes: 0
 correct, 1 failures, 2 could not even read it).
 
-The last class is the link between months: a shift on 30 April blocks 1 and 2
-May; the generated rota respects it; last month's history counts towards the
+The last class is the link between months: a shift on 31 May blocks 1 and 2
+June; the generated rota respects it; last month's history counts towards the
 share; and the **deliberate exception** to rule 5 — a hand-written `1` that
 clashes with last month is respected, but announced as a tight shift rather than
 swallowed in silence.
@@ -248,6 +251,12 @@ red, it is not a fussy test complaining: it is that bug again.
 | `test_a_true_in_the_quota_column_is_not_a_shift` | `isinstance(True, int)` is true in Python: a cell holding `TRUE` read as a quota of 1 |
 | `test_a_negative_quota_is_explained` | It ended up as "I cannot fit in the shifts of X", which does not say what the problem is |
 | `test_the_smallest_gap_includes_the_month_boundary` | `verify.py` advertised the smallest gap as the way to see which gap a rota was generated at, but only looked inside the month |
+| `test_the_touchup_tests_do_not_depend_on_the_sample_workbook` | Two touch-up tests used the sample `Provisional.xlsx` at the root; when its `Agosto` sheet was emptied by hand they failed with no code changed. They now use `fixtures/touchup_agosto.xlsx` |
+| `test_a_surname_that_starts_like_a_totals_label_is_a_doctor` | `Sumner, John` starts with `sum`, so both `rota.py` and `verify.py` ended the doctor list there: 1 doctor read out of 12, silently |
+| `test_a_broken_earlier_month_stops_the_program` | An earlier month that failed to read (a repeated name) was skipped as if it were a cover page: out of the history, and the gap linked to the month before it |
+| `test_letters_that_contradict_the_month_are_refused` | A sheet copied from last month with the letters unchanged was believed: every weekend on the wrong days |
+| `test_the_total_row_is_filled_whatever_its_exact_label` | The per-day totals were only written under an exact `TOTAL GUARDIA` / `TOTAL SHIFTS`, and over any `=SUM()` formulas there |
+| `test_the_last_day_can_be_made_a_pre_holiday_from_options_txt` | The last day before a 1-January-style holiday could only be made a pre-holiday by editing the code |
 
 ---
 
@@ -256,7 +265,10 @@ red, it is not a fussy test complaining: it is that bug again.
 Almost everything comes from `common.book()`, which builds in memory a sheet with
 the same shape as the real workbook:
 
-- **30 days**, starting on a Monday, with the letter row `L M X J V S D`.
+- **June 2026** (sheet `Junio 26`): 30 days starting on a Monday, with the
+  letter row `L M X J V S D`. The letters always follow the real calendar of
+  the month in the sheet name, because `rota.py` refuses a letter row that
+  contradicts it.
 - **12 doctors** (`Doctor 01` … `Doctor 12`) on **6 shifts** each: 72 in total,
   which fit easily inside the 2-3 a day coverage.
 - Column A = quota, column B = name, column C = day 1.
@@ -277,8 +289,9 @@ h, pr = problem(wb)
 days = solve(pr)                       # already checks the five rules
 ```
 
-For a second month, to test the link between sheets, pass it the same workbook:
-`book(sheet="Mayo 26", wb=wb)`.
+To test the link between sheets, build last month first and pass the same
+workbook to the month itself: `wb = book(sheet="Mayo 26", n_days=31)` and then
+`book(sheet="Junio 26", wb=wb)`.
 
 The other helpers in `common.py`:
 

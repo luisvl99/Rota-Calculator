@@ -139,7 +139,9 @@ FAIRNESS_NORMALISATION = "none"
 MANUAL_HOLIDAYS = {}
 
 # If day 1 of the NEXT month is a holiday, the last day of this one is a
-# pre-holiday.  Declared here:  {"Agosto": True}
+# pre-holiday.  {"Diciembre 26": True}, filled from Options.txt:
+#
+#     MONTHS ENDING ON A PRE-HOLIDAY = Diciembre 26; Abril 27
 LAST_DAY_IS_PRE_HOLIDAY = {}
 
 # Month of each sheet.  Only needed for sheets that do NOT have the weekday
@@ -222,6 +224,10 @@ OPTION_ALIASES = {
     "HOLIDAYS IN OTHER MONTHS": ("HOLIDAYS IN OTHER MONTHS",
                                  "FESTIVOS DE OTROS MESES",
                                  "FESTIVOS DE MESES ANTERIORES"),
+    "MONTHS ENDING ON A PRE-HOLIDAY": ("MONTHS ENDING ON A PRE-HOLIDAY",
+                                       "MONTHS ENDING ON A PRE HOLIDAY",
+                                       "LAST DAY IS PRE-HOLIDAY",
+                                       "MESES QUE TERMINAN EN PREFESTIVO"),
     "YEAR": ("YEAR", "AÑO", "ANO", "ANIO"),
     "KEEP EXISTING ONES": ("KEEP EXISTING ONES", "KEEP THE ONES",
                            "RESPETAR LOS UNOS YA ESCRITOS", "RESPETAR LOS UNOS"),
@@ -336,14 +342,7 @@ def _option_other_holidays(value, sheetnames):
                 "example:  Julio 26: 31; Septiembre: 1, 15   (you put '%s')."
                 % piece)
         sheet, days = piece.split(":", 1)
-        key = " ".join(sheet.strip().split()).lower()
-        real = next((h for h in sheetnames
-                     if " ".join(h.strip().split()).lower() == key), None)
-        if real is None:
-            raise OptionError(
-                "In Options.txt, HOLIDAYS IN OTHER MONTHS mentions a sheet "
-                "'%s' that does not exist in this workbook.  The sheets are: %s."
-                % (sheet.strip(), ", ".join("'%s'" % h for h in sheetnames)))
+        real = _real_sheet(sheet, sheetnames, "HOLIDAYS IN OTHER MONTHS")
         chosen = []
         for x in days.replace(",", " ").split():
             if not x.isdigit() or not (1 <= int(x) <= 31):
@@ -353,6 +352,26 @@ def _option_other_holidays(value, sheetnames):
             chosen.append(int(x))
         out[real] = sorted(set(chosen))
     return out
+
+
+def _real_sheet(name, sheetnames, where):
+    """The tab as it is really called, matching ignoring case and extra
+    spaces."""
+    key = " ".join(name.split()).lower()
+    real = next((h for h in sheetnames
+                 if " ".join(h.split()).lower() == key), None)
+    if real is None:
+        raise OptionError(
+            "In Options.txt, %s mentions a sheet '%s' that does not exist in "
+            "this workbook.  The sheets are: %s."
+            % (where, name.strip(), ", ".join("'%s'" % h for h in sheetnames)))
+    return real
+
+
+def _option_sheet_list(value, sheetnames, where):
+    """'Diciembre 26; abril 27'  ->  ['Diciembre 26', 'Abril 27']"""
+    return [_real_sheet(piece, sheetnames, where)
+            for piece in re.split(r"[;,]", value) if piece.strip()]
 
 
 def _option_day_list(value, n_days, where):
@@ -490,8 +509,10 @@ def is_green(rgb):
 # Row labels that close the list of doctors.  Spanish ones included: they are
 # what the real workbook says.
 STOP_LABELS = {"total guardia", "total guardias", "deberia", "debería", "total",
-               "suma", "sugerencias",
-               "should", "sum", "suggestions", "total shift", "total shifts"}
+               "totales", "suma", "sugerencia", "sugerencias", "should", "sum",
+               "suggestion", "suggestions", "total shift", "total shifts"}
+# The labels of the row with the per-day totals, which the program fills in.
+TOTAL_LABELS = ("total guardia", "total guardias", "total shift", "total shifts")
 
 
 def _norm(s):
@@ -499,6 +520,22 @@ def _norm(s):
     for a, b in (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u")):
         s = s.replace(a, b)
     return s
+
+
+def _starts_with_label(text, labels):
+    """True if `text` begins with one of `labels`, compared as WHOLE words.
+
+    Whole words, not startswith: "TOTAL GUARDIAS MES" begins with "total", but
+    "Sumner, John" does not begin with "sum", nor "Shoulders" with "should".
+    With startswith, a doctor with one of those surnames ended the list of
+    doctors there and then, without a word.
+    """
+    words = re.findall(r"[^\W_]+", _norm(text))
+    for label in labels:
+        want = _norm(label).split()
+        if words[:len(want)] == want:
+            return True
+    return False
 
 
 def sheet_date(name):
@@ -520,6 +557,14 @@ def sheet_date(name):
         # Options.txt.
         y = DEFAULT_YEAR
     return (y, month) if y else None
+
+
+class NotAMonth(ValueError):
+    """The sheet has no usable grid of days: a cover page, a summary...
+
+    Kept apart from every other ValueError because it is the ONLY problem the
+    history may step over.  Anything else wrong in a sheet that does have the
+    grid is a month read badly, and carrying on with it gives a wrong rota."""
 
 
 class Sheet:
@@ -554,14 +599,15 @@ class Sheet:
                 if n >= 28 and (best is None or n > best[2]):
                     best = (r, c0, n)
         if best is None:
-            raise ValueError("I cannot find the row of day numbers in '%s'"
-                             % self.name)
+            raise NotAMonth("I cannot find the row of day numbers in '%s'"
+                            % self.name)
         self.day_row, self.col_day1, self.n_days = best
         if best[1] < 2:
             # Without at least one column to the left there is nowhere to read
             # the names from, and openpyxl would blow up with a "Row or column
             # values must be at least 1" that means nothing to anybody.
-            raise ValueError(
+            # verify.py does not take it for a month either.
+            raise NotAMonth(
                 "In sheet '%s' the day numbers start in the first column, so "
                 "there is no room for the names.  Insert two columns on the "
                 "left: one for the names and, before it, one for each person's "
@@ -584,9 +630,10 @@ class Sheet:
                 empty += 1
                 r += 1
                 continue
-            # startswith, not equality: "TOTAL GUARDIAS MES" closes the list
-            # too.  Otherwise that row slipped in as if it were one more doctor.
-            if any(_norm(v).startswith(p) for p in STOP_LABELS):
+            # The first words, not the whole label: "TOTAL GUARDIAS MES" closes
+            # the list too.  Otherwise that row slipped in as if it were one
+            # more doctor.
+            if _starts_with_label(v, STOP_LABELS):
                 break
             empty = 0
             self.rows.append(r)
@@ -612,15 +659,13 @@ class Sheet:
                     "the second surname, for instance."
                     % (self.name, k, seen[k], r))
             seen[k] = r
-        self.total_row = (self._find_row("total guardia")
-                          or self._find_row("total shift")
-                          or (self.rows[-1] + 1))
+        self.total_row = self._find_row(*TOTAL_LABELS) or (self.rows[-1] + 1)
 
-    def _find_row(self, label):
+    def _find_row(self, *labels):
         ws = self.ws
         for r in range(self.day_row + 1, ws.max_row + 2):
             v = ws.cell(row=r, column=self.name_col).value
-            if isinstance(v, str) and _norm(v).startswith(label):
+            if isinstance(v, str) and _starts_with_label(v, labels):
                 return r
         return None
 
@@ -641,6 +686,7 @@ class Sheet:
                 for d in range(1, self.n_days + 1):
                     self.dow[d] = self.LETTER_TO_DOW[
                         str(letters[d - 1]).strip().upper()]
+                self._check_letters(letters)
         if not self.dow:
             f = sheet_date(self.name)
             if f is None:
@@ -661,6 +707,37 @@ class Sheet:
                     "from there." % (self.name, self.n_days, m, y, length))
             for d in range(1, self.n_days + 1):
                 self.dow[d] = _dt.date(y, m, d).weekday()
+
+    DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+                 "Saturday", "Sunday")
+
+    def _check_letters(self, letters):
+        """The letter row has to agree with the month in the sheet name.
+
+        Copying last month's sheet and forgetting to change the letters is easy,
+        and nothing else gives it away: every weekend lands on the wrong days,
+        and with them the blocks and the weekend coverage.  If the month and
+        year cannot be worked out (from the name, plus YEAR in Options.txt),
+        there is nothing to compare with."""
+        f = sheet_date(self.name)
+        if f is None:
+            return
+        y, m = f
+        length = calendar.monthrange(y, m)[1]
+        for d in range(1, min(self.n_days, length) + 1):
+            real = _dt.date(y, m, d).weekday()
+            if self.dow[d] != real:
+                month = next(k for k, v in MONTHS_EN.items() if v == m)
+                raise ValueError(
+                    "In sheet '%s' the letter row says day %d is a %s ('%s'), "
+                    "but %d %s %d is a %s.  The letters (L M X J V S D) above "
+                    "the day numbers do not match the month in the sheet name; "
+                    "it usually happens when last month's sheet is copied and "
+                    "the letters are left as they were.  Fix the letters, or "
+                    "rename the sheet if it is the name that is wrong."
+                    % (self.name, d, self.DAY_NAMES[self.dow[d]],
+                       str(letters[d - 1]).strip(), d, month.capitalize(), y,
+                       self.DAY_NAMES[real]))
 
     def _read_holidays(self):
         """Holidays = RED cells in the letter row.  Pre-holiday = the eve."""
@@ -783,6 +860,11 @@ def build_history(wb, earlier_sheets, verbose=False):
                 workbook usually carries cover pages, templates or yearly
                 summaries; the program blowing up on those was a bug, not a
                 warning.
+
+    Only a sheet with no grid of days counts as "not a month".  A sheet that
+    has the grid and fails for any other reason (two rows with the same name,
+    say) raises ValueError: skipping it linked the gap to the month before it
+    and left it out of the history, all behind a one-line warning.
     """
     hist = defaultdict(lambda: dict((b, 0) for b in BLOCKS))
     total = defaultdict(int)
@@ -792,9 +874,15 @@ def build_history(wb, earlier_sheets, verbose=False):
     for name in earlier_sheets:
         try:
             h = Sheet(wb, name)
-        except Exception as e:
+        except NotAMonth as e:
             skipped.append((name, str(e).split(".")[0]))
             continue
+        except ValueError as e:
+            raise ValueError(
+                "%s  That sheet comes before the month being computed, so it "
+                "counts for the history and for the gap with last month: fix "
+                "it and run again.  If it is not a month at all, move it after "
+                "the month being computed." % e)
         last = h
         asg = h.assignments()
         n = 0
@@ -1792,13 +1880,19 @@ def write_rota(sheet, pr, days, hist, histT, write_summary=True):
                 histT[who] + len(days[i])
 
     # --- TOTAL row ---------------------------------------------------------
+    # Matched the same way it was found, so "TOTAL GUARDIAS MES" or "Total
+    # shifts" get their numbers too.  A cell that already holds a formula is
+    # left alone: it adds up by itself, and a constant would replace it for good.
     fr = sheet.total_row
     label = ws.cell(row=fr, column=sheet.name_col)
-    if label.value in (None, "", "TOTAL GUARDIA", "TOTAL SHIFTS"):
+    if (label.value in (None, "")
+            or _starts_with_label(label.value, TOTAL_LABELS)):
         label.value = label.value or "TOTAL SHIFTS"
         for d in range(1, pr.N + 1):
-            ws.cell(row=fr, column=sheet.col_of(d)).value = sum(
-                1 for i in range(pr.M) if d in days[i])
+            c = ws.cell(row=fr, column=sheet.col_of(d))
+            if isinstance(c.value, str) and c.value.startswith("="):
+                continue
+            c.value = sum(1 for i in range(pr.M) if d in days[i])
     return month_col, running_col
 
 
@@ -2193,7 +2287,7 @@ _SEED_CLI_DEFAULT = SEED
 
 def main(argv=None):
     global GREEN_BONUS, COVERAGE_BY_BLOCK, MANUAL_HOLIDAYS
-    global IDEAL_GAP, RELAX_GAP
+    global LAST_DAY_IS_PRE_HOLIDAY, IDEAL_GAP, RELAX_GAP
 
     ap = argparse.ArgumentParser(
         description="Fills in one month of on-call shifts in the hospital "
@@ -2309,9 +2403,29 @@ def main(argv=None):
               % "; ".join("%s -> %s" % (h, ", ".join(str(x) for x in dd) or "none")
                           for h, dd in sorted(others.items())))
 
+    # Same for the last day of a month whose NEXT month starts with a holiday:
+    # that holiday may sit on a sheet that does not exist yet.
+    v = opt(op, "MONTHS ENDING ON A PRE-HOLIDAY")
+    if v is not None and v.strip():
+        try:
+            ending = _option_sheet_list(v, wb.sheetnames,
+                                        "MONTHS ENDING ON A PRE-HOLIDAY")
+        except OptionError as e:
+            print("\n   *** %s" % e)
+            return 1
+        LAST_DAY_IS_PRE_HOLIDAY = dict(LAST_DAY_IS_PRE_HOLIDAY)
+        for h in ending:
+            LAST_DAY_IS_PRE_HOLIDAY[h] = True
+        print("   last day taken as a pre-holiday in: %s" % ", ".join(ending))
+
     print("\n1) HISTORY")
     print("   earlier sheets: %s" % (", ".join(earlier) if earlier else "none"))
-    hist, histT, prev_sheet, skipped = build_history(wb, earlier, verbose=True)
+    try:
+        hist, histT, prev_sheet, skipped = build_history(wb, earlier,
+                                                         verbose=True)
+    except ValueError as e:
+        print("\n   *** %s" % e)
+        return 1
     for name, reason in skipped:
         print("   WARNING: skipping sheet '%s', it does not look like a month "
               "(%s)" % (name, reason))

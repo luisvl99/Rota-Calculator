@@ -15,8 +15,10 @@ import sys
 import tempfile
 import unittest
 
+import openpyxl
+
 import common
-from common import R, book, row, col
+from common import R, V, book, row, col
 
 
 class TouchupVersusRecompute(unittest.TestCase):
@@ -62,7 +64,7 @@ class TheGapWhenTouchingUp(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         try:
             excel = os.path.join(tmp, "Provisional.xlsx")
-            shutil.copy2(os.path.join(common.ROOT, "Provisional.xlsx"), excel)
+            shutil.copy2(common.TOUCHUP_BOOK, excel)
             options = os.path.join(tmp, "Options.txt")
             with open(options, "w", encoding="utf-8-sig") as f:
                 f.write("MONTH = Agosto\n"
@@ -76,8 +78,8 @@ class TheGapWhenTouchingUp(unittest.TestCase):
                 encoding="utf-8", errors="replace")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        # the sample workbook's Agosto sheet has vetoes, i.e. touch-up mode, and
-        # a starting rota with 2-day gaps
+        # the fixture's Agosto sheet has vetoes, i.e. touch-up mode, and a
+        # starting rota with 2-day gaps
         self.assertIn("TOUCH-UP MODE", p.stdout)
         self.assertIn("minimum gap: 3 day(s), fixed", p.stdout)
         self.assertIn("gap of 3 days", p.stdout)
@@ -110,11 +112,11 @@ class WarningsThatWereLost(unittest.TestCase):
         second one -- when touching up, or when lowering the gap -- no longer saw
         anybody as new and the warning vanished exactly when it matters most (a
         name spelled differently in an earlier sheet)."""
-        wb = book(sheet="Abril 26")
-        wb["Abril 26"].cell(row=row(0), column=col(4)).value = 1
-        book(sheet="Mayo 26", wb=wb)
-        hist, histT, prev, _ = R.build_history(wb, ["Abril 26"])
-        h = R.Sheet(wb, "Mayo 26")
+        wb = book(sheet="Mayo 26", n_days=31)
+        wb["Mayo 26"].cell(row=row(0), column=col(4)).value = 1
+        book(sheet="Junio 26", wb=wb)
+        hist, histT, prev, _ = R.build_history(wb, ["Mayo 26"])
+        h = R.Sheet(wb, "Junio 26")
 
         warnings = []
         for _ in range(3):
@@ -132,7 +134,7 @@ class WarningsThatWereLost(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         try:
             excel = os.path.join(tmp, "Provisional.xlsx")
-            shutil.copy2(os.path.join(common.ROOT, "Provisional.xlsx"), excel)
+            shutil.copy2(common.TOUCHUP_BOOK, excel)
             p = subprocess.run(
                 [sys.executable, os.path.join(common.ROOT, "rota.py"),
                  "--options", os.path.join(tmp, "none.txt"),
@@ -155,26 +157,148 @@ class OddCellReadings(unittest.TestCase):
         TRUE read as a quota of 1 shift.  verify.py already guarded against it;
         rota.py did not."""
         wb = book()
-        wb["Mayo 26"].cell(row=row(0), column=common.COL_DAY_1 - 2).value = True
-        h = R.Sheet(wb, "Mayo 26")
+        wb["Junio 26"].cell(row=row(0), column=common.COL_DAY_1 - 2).value = True
+        h = R.Sheet(wb, "Junio 26")
         self.assertIsNone(h.quota[h.rows[0]])
 
     def test_nor_is_a_true_in_the_should_row(self):
         wb = book()
-        ws = wb["Mayo 26"]
+        ws = wb["Junio 26"]
         ws.cell(row=row(12), column=common.COL_DAY_1 - 1).value = "Debería"
         ws.cell(row=row(12), column=col(1)).value = True
         ws.cell(row=row(12), column=col(2)).value = 2
-        self.assertEqual(R.Sheet(wb, "Mayo 26").should_row_values(), {2: 2})
+        self.assertEqual(R.Sheet(wb, "Junio 26").should_row_values(), {2: 2})
 
     def test_a_negative_quota_is_explained(self):
         """Before: it ended up as "I cannot fit in the shifts of X", which does
         not say what the problem is."""
         wb = book()
-        wb["Mayo 26"].cell(row=row(0),
+        wb["Junio 26"].cell(row=row(0),
                            column=common.COL_DAY_1 - 2).value = -1
         _, pr = common.problem(wb)
         self.assertTrue(any("negative" in e.text for e in pr.check()))
+
+
+class TheTouchupFixture(unittest.TestCase):
+
+    def test_the_touchup_tests_do_not_depend_on_the_sample_workbook(self):
+        """Before: two touch-up tests copied the sample Provisional.xlsx from the
+        root and relied on its Agosto sheet having red vetoes.  When somebody
+        emptied that sheet by hand, both failed although no code had changed.
+        They now use a frozen copy in tests/fixtures/; this checks the copy
+        still holds what they rely on."""
+        wb = openpyxl.load_workbook(common.TOUCHUP_BOOK)
+        h = R.Sheet(wb, "Agosto")
+        self.assertEqual(sum(len(v) for v in h.vetoes.values()), 2)
+        self.assertEqual(sum(len(v) for v in h.agreed.values()), 7)
+
+
+class NamesThatLookLikeLabels(unittest.TestCase):
+
+    def test_a_surname_that_starts_like_a_totals_label_is_a_doctor(self):
+        """Before: the list of doctors stopped at the first name that merely
+        STARTED like a totals label.  "Sumner, John" starts with "sum", so both
+        rota.py and verify.py read 1 doctor out of 12, without a word.  And
+        "Shoulders" was taken for the 'Should' row."""
+        names = ["Ana Lopez", "Sumner, John", "Shoulders, Ann", "Totten, Max",
+                 "Summers, Kim"] + ["Doctor %02d" % i for i in range(6, 13)]
+        wb = book(names=names, ones=[(2, 5)])
+        ws = wb["Junio 26"]
+        ws.cell(row=row(12), column=common.COL_DAY_1 - 1).value = "TOTAL SHIFTS"
+
+        h = R.Sheet(wb, "Junio 26")
+        self.assertEqual([h.names[r] for r in h.rows], names)
+        self.assertEqual(h.total_row, row(12))
+        self.assertEqual(h.should_row_values(), {})
+
+        audited = V.read_rows(ws, common.DAY_ROW, common.COL_DAY_1)
+        self.assertEqual([name for _, name in audited], names)
+        self.assertEqual(
+            V.read_should(ws, common.DAY_ROW, common.COL_DAY_1, 30), {})
+
+
+class SheetsThatAreReadWrong(unittest.TestCase):
+
+    def test_a_broken_earlier_month_stops_the_program(self):
+        """Before: the history skipped ANY earlier sheet that failed to read, as
+        if it were a cover page.  A real month with a name repeated was left out
+        of the history, the gap with last month was counted against the month
+        before it, and all that came out was a one-line WARNING."""
+        wb = book(sheet="Abril 26")
+        names = ["Ann"] * 2 + ["Doctor %02d" % i for i in range(3, 13)]
+        book(sheet="Mayo 26", n_days=31, names=names, wb=wb)
+        book(sheet="Junio 26", wb=wb)
+        with common.saved(wb) as path, common.settings_restored(), \
+                common.quiet() as out:
+            code = R.main(["--options", path + ".none.txt", "--excel", path,
+                           "--sheet", "Junio 26", "--dry-run"])
+        text = out.getvalue()
+        self.assertEqual(code, 1, text[-2000:])
+        self.assertIn("Sheet 'Mayo 26' has two rows with the same name", text)
+        self.assertIn("comes before the month being computed", text)
+        self.assertNotIn("WARNING: skipping sheet 'Mayo 26'", text)
+
+    def test_letters_that_contradict_the_month_are_refused(self):
+        """Before: the letter row was believed even when it contradicted the
+        month in the sheet name.  A 'Mayo 26' copied from June and still
+        lettered L on day 1 was read with 1 May as a Monday (it was a Friday):
+        every weekend on the wrong days, without a word."""
+        wb = book(sheet="Mayo 26", n_days=31)
+        ws = wb["Mayo 26"]
+        for d in range(1, 32):          # June's letters, left as they were
+            ws.cell(row=common.LETTER_ROW, column=col(d)).value = \
+                common.WEEK_LETTERS[(d - 1) % 7]
+        with self.assertRaises(ValueError) as e:
+            R.Sheet(wb, "Mayo 26")
+        self.assertIn("day 1 is a Monday ('L'), but 1 May 2026 is a Friday",
+                      str(e.exception))
+
+
+class TheTotalRow(unittest.TestCase):
+
+    def test_the_total_row_is_filled_whatever_its_exact_label(self):
+        """Before: the per-day totals were only written under a label spelled
+        exactly "TOTAL GUARDIA" or "TOTAL SHIFTS".  "TOTAL GUARDIAS MES" was
+        silently left with last run's numbers.  And under an exact label, the
+        =SUM() formulas the sheet had there were overwritten with constants."""
+        wb = book()
+        ws = wb["Junio 26"]
+        ws.cell(row=row(12), column=common.COL_DAY_1 - 1).value = \
+            "TOTAL GUARDIAS MES"
+        formula = "=SUM(C%d:C%d)" % (row(0), row(11))
+        ws.cell(row=row(12), column=col(1)).value = formula
+        hist, histT, _, _ = R.build_history(wb, [])
+        h, pr = common.problem(wb)
+        days = common.solve(pr)
+        R.write_rota(h, pr, days, hist, histT)
+        self.assertEqual(ws.cell(row=row(12), column=col(1)).value, formula)
+        for d in range(2, 31):
+            self.assertEqual(ws.cell(row=row(12), column=col(d)).value,
+                             sum(1 for i in range(12) if d in days[i]))
+
+
+class TheLastDayOfTheMonth(unittest.TestCase):
+
+    def test_the_last_day_can_be_made_a_pre_holiday_from_options_txt(self):
+        """Before: when day 1 of the NEXT month was a holiday (1 January, 1 May,
+        1 November) the last day of this one could only be made a pre-holiday by
+        editing the code.  Every year, 31 December was shared out as an ordinary
+        weekday, and counted as one in the history from then on."""
+        wb = book(sheet="Mayo 26", n_days=31)
+        book(sheet="Junio 26", wb=wb)
+        with common.saved(wb) as path:
+            options = path + ".Options.txt"
+            with open(options, "w", encoding="utf-8-sig") as f:
+                f.write("MONTH = Junio 26\n"
+                        "MONTHS ENDING ON A PRE-HOLIDAY = mayo 26; Junio 26\n"
+                        "DRY RUN = YES\n")
+            with common.settings_restored(), common.quiet() as out:
+                code = R.main(["--options", options, "--excel", path,
+                               "--iter", "5000", "--restarts", "1"])
+        text = out.getvalue()
+        self.assertEqual(code, 0, text[-2000:])
+        self.assertIn("pre-holidays=[31]", text)      # May, in the history
+        self.assertIn("pre-holidays: 30", text)       # June, being computed
 
 
 class TheAuditor(unittest.TestCase):
@@ -184,16 +308,16 @@ class TheAuditor(unittest.TestCase):
         which gap a rota was generated at, but it only looked inside the month.
         If the tightest pair crossed the month boundary, the number printed was
         too high."""
-        wb = book(sheet="Abril 26")
-        wb["Abril 26"].cell(row=row(0), column=col(30)).value = 1
-        book(sheet="Mayo 26", wb=wb)
-        h, pr = common.problem(wb, sheet="Mayo 26", earlier=["Abril 26"], gap=1)
+        wb = book(sheet="Mayo 26", n_days=31)
+        wb["Mayo 26"].cell(row=row(0), column=col(31)).value = 1
+        book(sheet="Junio 26", wb=wb)
+        h, pr = common.problem(wb, sheet="Junio 26", earlier=["Mayo 26"], gap=1)
         days = common.solve(pr)
-        # force Doctor 01 onto day 1: a gap of 1 with the 30th of April
+        # force Doctor 01 onto day 1: a gap of 1 with the 31st of May
         days[0] = set(sorted(days[0])[1:]) | {1}
         R.write_rota(h, pr, days, {}, {}, write_summary=False)
         with common.saved(wb) as path:
-            _, text = common.audit(path, sheet="Mayo 26", gap=1)
+            _, text = common.audit(path, sheet="Junio 26", gap=1)
         self.assertIn("smallest gap    : 1 day(s)", text)
 
 

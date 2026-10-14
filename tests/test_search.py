@@ -137,7 +137,7 @@ class TheSoftObjectives(unittest.TestCase):
     def test_it_shares_the_weekends_instead_of_piling_them_up(self):
         _, pr = common.problem(book())
         days = common.solve(pr, iterations=120000)
-        h = R.Sheet(book(), "Mayo 26")
+        h = R.Sheet(book(), "Junio 26")
         weekends = [sum(1 for d in days[i] if h.block(d) == "SS")
                     for i in range(pr.M)]
         # 24 weekend shifts among 12 doctors: 2 each

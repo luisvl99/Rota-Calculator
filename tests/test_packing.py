@@ -159,7 +159,7 @@ class MonthsWithNoSolution(unittest.TestCase):
 
     def test_a_negative_quota_is_explained_instead_of_blowing_up(self):
         wb = book()
-        wb["Mayo 26"].cell(row=common.row(0),
+        wb["Junio 26"].cell(row=common.row(0),
                            column=common.COL_DAY_1 - 2).value = -1
         self.assertTrue(any("negative" in e.text for e in self._errors(wb)))
 
