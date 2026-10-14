@@ -1,0 +1,238 @@
+﻿###############################################################################
+#
+#   ON-CALL ROTA GENERATOR -- OPTIONS
+#
+#   Only change what comes AFTER the "=" sign.
+#   Lines starting with # are explanations; they change nothing.
+#
+#   You can also leave yourself a note at the end of a line by writing
+#   " # whatever", with spaces around the #.  A # stuck to the text does NOT
+#   open a comment, so a file called "Rota #2.xlsx" can be written as it is.
+#
+#   When you are done: save this file (File > Save) and double-click
+#   "GENERATE ROTA.bat".
+#
+#   SPANISH KEYS STILL WORK.  This file used to be called Opciones.txt and its
+#   keys were in Spanish.  If you have an old one, keep using it: MES,
+#   FICHERO EXCEL, VARIANTE, CALIDAD, SEPARACIÓN MÍNIMA ENTRE GUARDIAS and the
+#   rest are still understood, and so are the values SÍ, NO, AUTOMÁTICO and
+#   MÁXIMA.
+#
+###############################################################################
+
+
+#------------------------------------------------------------------------------
+# WHICH MONTH IS COMPUTED
+#------------------------------------------------------------------------------
+# Write the name of the sheet exactly as it appears on the tab at the bottom of
+# the workbook.  If you get it wrong, the program will tell you which sheets
+# there are.
+
+MONTH = Agosto
+
+
+#------------------------------------------------------------------------------
+# EXCEL FILE
+#------------------------------------------------------------------------------
+# Name of the workbook.  It has to be in this same folder.
+# The original is NOT touched: a new one is created, called for example
+# "Provisional - AGOSTO.xlsx".
+
+EXCEL FILE = Provisional.xlsx
+
+
+#------------------------------------------------------------------------------
+# VARIANT
+#------------------------------------------------------------------------------
+# Any number.  If you do not like the rota that comes out, change it (2, 3, 4,
+# 17...) and you will get a DIFFERENT one that is just as valid.
+# It is how you re-roll the dice without touching anything else.
+
+VARIANT = 4
+
+
+#------------------------------------------------------------------------------
+# HOW MANY DOCTORS ON WEEKENDS AND HOLIDAYS
+#------------------------------------------------------------------------------
+# Possible values:  2  /  3  /  AUTOMATIC
+#
+#   3           -> Saturdays, Sundays, holidays and pre-holidays always with 3.
+#   2           -> always with 2.
+#   AUTOMATIC   -> the program decides.
+#
+# CAREFUL with AUTOMATIC: the program finds it easier to leave EVERY weekend on
+# 2 and put 3 on weekdays.  That is not a bug, it is a consequence of sharing
+# things out fairly, but it is probably not what you want.  Which is why it
+# ships as 3.
+
+DOCTORS ON WEEKENDS AND HOLIDAYS = 3
+
+
+#------------------------------------------------------------------------------
+# HOW MANY DOCTORS ON WEEKDAYS
+#------------------------------------------------------------------------------
+# Possible values:  2  /  3  /  AUTOMATIC
+#
+# Normally AUTOMATIC: the program puts the days of 2 and of 3 wherever they fit
+# best.  Note that you cannot ask for 3 everywhere: the month's total number of
+# shifts is fixed (the sum of the left-hand column), so if you ask for 3 all
+# round and the numbers do not add up, it will tell you before it starts.
+
+DOCTORS ON WEEKDAYS = AUTOMATIC
+
+
+#------------------------------------------------------------------------------
+# CAREFUL: THE SHEET'S "Should" ROW OVERRIDES THE TWO OPTIONS ABOVE
+#------------------------------------------------------------------------------
+# This is not an option in this file: it is something that may be in the
+# workbook and is worth knowing about, because it overrides whatever you put
+# here.
+#
+# If the month's sheet has, below the doctors, a row called "Should" (or the
+# Spanish "Debería", like the one in Junio), its numbers pin how many doctors go
+# on EACH day, one by one, and they beat the two options above.  That is fine
+# for fine-tuning a single day.
+#
+# The problem is that you cannot see it at a glance: if you made the month by
+# duplicating another sheet, that row comes along for free and then the rota
+# does not come out as you expected.  Which is why the program warns whenever it
+# finds one, and tells you exactly which days it contradicts this file on:
+#
+#     WARNING: the sheet has a 'Should' row and its numbers OVERRIDE
+#              Options.txt: it pins the coverage of 31 day(s).
+#
+# If you do not want it, delete it from the sheet and generate again.
+
+
+#------------------------------------------------------------------------------
+# PREFERENCE WEIGHT (the days painted GREEN)
+#------------------------------------------------------------------------------
+# Possible values:  NONE / LOW / NORMAL / HIGH / MAXIMUM
+#
+#   NONE    -> the greens are ignored.
+#   NORMAL  -> they are taken into account, but fair sharing wins.
+#   MAXIMUM -> it tries to give everybody their green days, even if the share of
+#              weekends and Thursdays comes out somewhat less even.
+#
+# Greens are NEVER compulsory: they are preferences only.  Every other colour IS
+# compulsory (that person cannot work that day).
+
+PREFERENCE WEIGHT = NORMAL
+
+
+#------------------------------------------------------------------------------
+# HOLIDAYS THIS MONTH
+#------------------------------------------------------------------------------
+# Normally you write NOTHING here and mark them in the workbook instead: paint
+# the day's box RED in the letter row (the S D L M X J V row).
+#
+# If you would rather write them here, put the numbers separated by commas:
+#
+#       HOLIDAYS THIS MONTH = 15, 25
+#
+# The day before each holiday is taken as a pre-holiday automatically.
+# What you write here overrides what is painted red.
+
+HOLIDAYS THIS MONTH =
+
+
+#------------------------------------------------------------------------------
+# HOLIDAYS IN OTHER MONTHS
+#------------------------------------------------------------------------------
+# Only needed for old sheets that were filled in before the red mark was used.
+# It matters because the fair share looks at the history, and a shift on a
+# holiday does not count the same as one on a Thursday.
+#
+# It is written  Sheet: days  and several sheets are separated with semicolons:
+#
+#       HOLIDAYS IN OTHER MONTHS = Enero 26: 1, 6; Mayo 26: 1
+#
+# The sheet name ignores capitals and extra spaces.  For months that already
+# have their holidays painted red, put nothing.
+
+HOLIDAYS IN OTHER MONTHS =
+
+
+#------------------------------------------------------------------------------
+# YEAR
+#------------------------------------------------------------------------------
+# Hardly ever needed.  Only if a sheet is named with the month alone ("Agosto",
+# with no year) AND it has no L M X J V S D letter row above the numbers: then
+# the program does not know which year it is in and cannot work out the days of
+# the week.  Putting the year here fixes it.
+
+YEAR =
+
+
+#------------------------------------------------------------------------------
+# KEEP EXISTING ONES
+#------------------------------------------------------------------------------
+# Possible values:  YES / NO
+#
+#   YES -> the "1"s already in the sheet are untouchable (this is the normal
+#          case: they are shifts agreed by hand).
+#   NO  -> they are all erased and the whole month is shared out from scratch.
+#
+# Only put NO if you are recomputing a month that was ALREADY generated in full
+# and you want a completely different rota.  If the sheet is full and you leave
+# this on YES, you will get the same result no matter how much you change
+# VARIANT (and the program will warn you about it).
+#
+# NO also turns off touch-up mode: if there is a "1" in red, that day stays
+# blocked for that person, but the month is shared out again from scratch
+# instead of changing as little as possible.
+
+KEEP EXISTING ONES = YES
+
+
+#------------------------------------------------------------------------------
+# MINIMUM GAP BETWEEN SHIFTS
+#------------------------------------------------------------------------------
+# Possible values:  AUTOMATIC / 3 / 2 / 1
+#
+# The normal is 3 days: whoever works on the 7th cannot work the 8th or the 9th.
+#
+#   AUTOMATIC -> starts with 3 and, ONLY if the month has no solution, drops to
+#                2 and then to 1.  It warns you on screen in big letters and
+#                tells you at the end who ended up with shifts back to back.
+#   3 / 2 / 1 -> fixes it at that number and NEVER lowers it.  With 3, if the
+#                month does not work out, it tells you why and generates
+#                nothing.
+#
+# Even when relaxed, as FEW shifts as possible are put back to back: only the
+# ones needed for the month to work out, not the whole rota.
+
+MINIMUM GAP BETWEEN SHIFTS = AUTOMATIC
+
+
+#------------------------------------------------------------------------------
+# QUALITY
+#------------------------------------------------------------------------------
+# Possible values:  FAST / NORMAL / HIGH / MAXIMUM
+#
+#   FAST    -> about 3 seconds.
+#   NORMAL  -> about 10 seconds.  More than enough.
+#   HIGH    -> about a minute, improves the share very slightly.
+#   MAXIMUM -> several minutes.  Only if a month comes out very awkward.
+
+QUALITY = MAXIMUM
+
+
+#------------------------------------------------------------------------------
+# DRY RUN
+#------------------------------------------------------------------------------
+# Possible values:  YES / NO
+#
+#   YES -> computes and shows the result on screen and in the report, but
+#          creates no workbook.  Useful for trying VARIANT after VARIANT until
+#          you get a rota you like.
+#   NO  -> normal operation, creates the workbook.
+
+DRY RUN = NO
+
+
+###############################################################################
+#  When it finishes, a file called "Report Agosto.txt" is always created next
+#  to the workbook, with the share by block, how far each person deviates from
+#  their quota, and how many doctors there are each day.
+###############################################################################

@@ -1,0 +1,237 @@
+﻿===============================================================================
+
+                        HOW THE MONTH'S ROTA IS MADE
+
+===============================================================================
+
+Three steps. You do not need to know anything about computers.
+
+
+-------------------------------------------------------------------------------
+ STEP 1 - PREPARE THE WORKBOOK
+-------------------------------------------------------------------------------
+
+On the sheet for the month in question:
+
+  * You already know what the COLOURS mean:
+        - GREEN          = they WOULD LIKE to work that day (just a wish)
+        - ANY OTHER      = they CANNOT work that day (compulsory)
+        - no colour      = that day makes no difference to them
+
+  * In the COLUMN TO THE LEFT of the names, the number of shifts each person
+    is due that month.
+
+  * If a shift has already been agreed with somebody, write the 1 in their box
+    and put it in GREEN TEXT.  Those NEVER move: not when touching up the
+    month, not even if you tell it to recompute the whole thing.
+
+  * If the month has HOLIDAYS, paint the day's box RED in the row above, the
+    one with the letters  S D L M X J V.
+    The day before is taken as a pre-holiday automatically.
+
+Save the workbook and CLOSE IT.  If it stays open, the program cannot write.
+
+
+-------------------------------------------------------------------------------
+ STEP 2 - CHOOSE THE OPTIONS
+-------------------------------------------------------------------------------
+
+Open the file  "Options.txt"  (double-click; it opens in Notepad).
+
+Almost always, the only thing you need to change is the first line:
+
+        MONTH = Agosto
+
+Put the name of the tab for the month you want to compute.
+
+Inside the file, every other option is explained one by one.
+Save and close.
+
+
+-------------------------------------------------------------------------------
+ STEP 3 - GENERATE
+-------------------------------------------------------------------------------
+
+Double-click  "GENERATE ROTA.bat"
+
+A black window opens.  It takes about 10 seconds.  Do not close it.
+
+The first time it is used on a new computer it may ask whether to install
+Python: answer Y.  It only happens once, and you do not need to be an
+administrator.
+
+When it finishes you will have two new files in this folder:
+
+    Provisional - AGOSTO.xlsx    <- the rota, with the 1s filled in
+    Report Agosto.txt            <- the summary of how the share came out
+
+The original workbook is NEVER touched.
+
+
+===============================================================================
+ IF YOU DO NOT LIKE THE RESULT
+===============================================================================
+
+Open "Options.txt" and change the number on this line:
+
+        VARIANT = 1
+
+Set it to 2, then 3, then 4...  Each number gives a DIFFERENT rota and all of
+them obey the same rules.  Run "GENERATE ROTA.bat" again and compare.
+
+Tip: while you are trying them out, also set
+
+        DRY RUN = YES
+
+and it will show you the result without filling your folder with workbooks.
+When you find one you like, set it back to NO and generate it for real.
+
+
+===============================================================================
+ IF SOMEBODY CANNOT DO A DAY THAT WAS ALREADY SHARED OUT
+===============================================================================
+
+It happens: the rota is already done and then somebody tells you they cannot do
+that day, and it was not crossed out in the workbook.
+
+You do NOT have to redo the month.  Do this:
+
+  1. Open the workbook that came out (the one with all the 1s in it).
+  2. Find that 1 and put it in RED TEXT.  Only the text, not the box: select
+     the cell and set the font colour to red.
+     (RED = cannot.  GREEN = agreed, do not touch it.  Black = the program put
+     it there and can move it.)
+  3. You can mark several at once, as many as you need.
+  4. Save, close, and in Options.txt put that workbook in EXCEL FILE.
+  5. Double-click GENERATE ROTA.bat.
+
+The program spots it on its own, removes those shifts and CHANGES AS LITTLE AS
+POSSIBLE to keep everything adding up: normally it gives that person a new day
+and touches nobody else.  At the end it tells you, one by one, whose rota
+changed, which is the only thing you have to pass on.
+
+In the new workbook, the shifts it moved come out in BLUE AND BOLD, so you can
+see them at a glance.
+
+Sometimes one new day is not enough and it has to chain two or three changes.
+It lists those too.  If there is no way at all, it tells you why.
+
+WHICH FILES COME OUT WHEN TOUCHING UP (different from a normal month)
+
+When touching up, NO workbook with a different name is created: it writes over
+the same one you gave it.  Before touching it, it saves a backup with the date
+and time in the name, like
+
+    Provisional - AGOSTO.backup-20260915-202633.xlsx
+
+and it tells you on screen what it is called.  The previous report is not lost
+either: it stays alongside as "Report Agosto (previous 20260915-202633).txt",
+in case you need to look up what you announced last time.
+
+So you can touch the same month up as many times as you need without filling
+the folder with "Provisional - AGOSTO - AGOSTO - AGOSTO.xlsx".
+
+
+===============================================================================
+ IF AN ERROR MESSAGE COMES UP
+===============================================================================
+
+The program always explains the reason.  The three usual ones:
+
+  "I could not save... almost certainly because that workbook is OPEN"
+        -> Close it and run it again.
+
+  "There is no sheet called Xxxx.  The sheets in this workbook are: ..."
+        -> The name on the MONTH line does not match the tab.  Copy it exactly
+           as it appears at the bottom of the workbook, spaces and all.
+
+  "The problem has no solution"
+        -> The rules leave no room even with the gap lowered.  Underneath the
+           message it says exactly why, with names and days: there is a
+           hand-written 1 too many, or somebody has too many days crossed out
+           for the shifts they are due.  It also says what to change to fix it.
+
+  "THERE IS NO SOLUTION WITH A GAP OF 3 DAYS"
+        -> Not an error: the month goes ahead, but with some shifts closer
+           together than normal.  Look at the list that comes out at the end
+           and decide whether it will do.  If not, the workbook has to be
+           changed and the rota generated again.
+
+  "Sheet ... has two rows with the same name"
+        -> The program uses the name to link each person to earlier months, so
+           there cannot be two the same or their shifts would get mixed up.
+           Change one: add the initial of the second surname.
+
+  "Skipping sheet Xxxx, it does not look like a month"
+        -> Not an error, a warning: the workbook has a tab that is not a rota
+           (a cover page, a summary, a template).  It ignores it and carries
+           on.  You only need to look into it if that tab WAS a real month;
+           then something is missing from it, usually the row of day numbers.
+
+  "The sheet has a 'Should' row..."
+        -> Not an error either.  It is telling you that the sheet has a row
+           pinning how many doctors go on each day, and that this row
+           OVERRIDES whatever you put in Options.txt.  If you made the month
+           by copying another sheet, that row came along for free: if you do
+           not want it, delete it.
+
+If anything else comes up, take a photo of the window and send it to whoever
+maintains the program.
+
+
+===============================================================================
+ THE COLOUR OF THE NUMBER 1s
+===============================================================================
+
+The colour of the TEXT of each 1 tells the program where it came from:
+
+   GREEN  -> a shift AGREED with that person.  It never moves.
+   RED    -> they cannot do that day after all.  It is removed and another day
+             is found for them.
+   black  -> the program put it there.  It can move it if it needs to.
+
+It is only the colour of the number, not of the box.  The fill of the box still
+means what it always meant (green = they would like to, another colour = they
+cannot).
+
+Why marking in green is useful: if one day you want to redo the whole month,
+you set KEEP EXISTING ONES = NO and the agreements stay put anyway.  That
+option only rules over the unmarked 1s.
+
+
+===============================================================================
+ WHAT THE PROGRAM GUARANTEES
+===============================================================================
+
+Before writing anything it checks these five rules, one by one.  If any of them
+failed it would save nothing:
+
+  1. Nobody has a shift on a day they had coloured (the greens are fine).
+  2. Every day has between 2 and 3 doctors.
+  3. Everybody does exactly the shifts they are due.
+  4. The hand-written 1s are still where they were.
+  5. Nobody repeats within 3 days.  That counts the end of the previous month
+     too: whoever was on the 31st cannot start on the 1st or the 2nd.
+     This is the only rule that can give: if the month does NOT work out any
+     other way, the program lowers it to 2 days, and if it still does not work,
+     to 1.  It tells you on screen in big letters and lists, one by one, who
+     ended up with two shifts close together.  You will see it at the top of
+     the Report as well.  It squeezes as FEW as possible: in the month where we
+     needed it, it was one single shift in the whole rota.
+
+     There is one exception, and it is worth knowing: if YOU are the one who
+     writes by hand a 1 that clashes with the end of the previous month, the
+     program respects it, because you are in charge.  But then it does NOT say
+     a plain "OK": it says "OK* 5" and lists that shift below with the other
+     tight ones, so that you see it and decide.  If you see an asterisk there,
+     look at it.
+
+It also tries, without guaranteeing:
+
+  * To share weekends, Thursdays, Fridays and holidays evenly across the year,
+    in PROPORTION to how many shifts each person does.
+  * To give people their green days where it can.
+
+The "Report" shows how each person came out against what they should be doing.
+
+===============================================================================

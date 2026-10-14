@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Helpers shared by the tests.
+
+The important thing here is `book()`: it builds, in memory, a monthly sheet
+with the same shape as the real workbook (letter row, day-number row, quota
+column, name column) and paints on it whatever is asked for.  Almost every test
+starts by calling it.
+"""
+import contextlib
+import copy
+import io
+import os
+import shutil
+import sys
+import tempfile
+
+import openpyxl
+from openpyxl.styles import Font, PatternFill
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import rota as R            # noqa: E402
+import verify as V          # noqa: E402
+
+# --- colours exactly as Excel writes them ------------------------------------
+RED = "FFFF0000"
+GREEN = "FF00B050"
+YELLOW = "FFFFFF00"
+BLUE = "FF4472C4"
+
+# --- geometry of the test sheet ----------------------------------------------
+LETTER_ROW = 2
+DAY_ROW = 3
+FIRST_DOCTOR_ROW = 4
+COL_DAY_1 = 3                 # col 1 = quota, col 2 = name, col 3 = day 1
+WEEK_LETTERS = "LMXJVSD"      # Spanish, like the real workbook
+
+
+def row(i):
+    """Row of doctor number i (0-based)."""
+    return FIRST_DOCTOR_ROW + i
+
+
+def col(d, col1=COL_DAY_1):
+    """Column of day d."""
+    return col1 + d - 1
+
+
+def book(sheet="Mayo 26", n_days=30, doctors=12, quota=6, col1=COL_DAY_1,
+         letters=True, holidays=(), greens=(), blocked=(), ones=(),
+         agreed=(), vetoes=(), names=None, wb=None):
+    """A synthetic month ready for `Sheet` to read.
+
+    `greens`, `blocked`, `ones`, `agreed` and `vetoes` are lists of pairs
+    (doctor index, day).  By default you get a 30-day month starting on a
+    Monday, with 12 doctors on 6 shifts each: 72 in total, which fit easily
+    inside the 2-3 doctors a day coverage.
+    """
+    if wb is None:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = sheet
+    else:
+        ws = wb.create_sheet(sheet)
+
+    for d in range(1, n_days + 1):
+        if letters:
+            ws.cell(row=LETTER_ROW, column=col(d, col1)).value = \
+                WEEK_LETTERS[(d - 1) % 7]
+        ws.cell(row=DAY_ROW, column=col(d, col1)).value = d
+
+    for d in holidays:
+        ws.cell(row=LETTER_ROW, column=col(d, col1)).fill = \
+            PatternFill("solid", fgColor=RED)
+
+    names = names or ["Doctor %02d" % (i + 1) for i in range(doctors)]
+    for i, name in enumerate(names):
+        if col1 - 2 >= 1:
+            ws.cell(row=row(i), column=col1 - 2).value = quota
+        if col1 - 1 >= 1:
+            ws.cell(row=row(i), column=col1 - 1).value = name
+
+    for i, d in greens:
+        ws.cell(row=row(i), column=col(d, col1)).fill = \
+            PatternFill("solid", fgColor=GREEN)
+    for i, d in blocked:
+        ws.cell(row=row(i), column=col(d, col1)).fill = \
+            PatternFill("solid", fgColor=YELLOW)
+    for i, d in ones:
+        ws.cell(row=row(i), column=col(d, col1)).value = 1
+    for i, d in agreed:
+        c = ws.cell(row=row(i), column=col(d, col1))
+        c.value, c.font = 1, Font(color=GREEN)
+    for i, d in vetoes:
+        c = ws.cell(row=row(i), column=col(d, col1))
+        c.value, c.font = 1, Font(color=RED)
+    return wb
+
+
+def problem(wb, sheet="Mayo 26", earlier=(), **kw):
+    """(Sheet, Problem) already built, with the history of the sheets given."""
+    hist, histT, prev, _ = R.build_history(wb, list(earlier))
+    h = R.Sheet(wb, sheet)
+    return h, R.Problem(h, prev, hist, histT, **kw)
+
+
+def solve(pr, seed=1, restarts=2, iterations=60000):
+    """The rota, or AssertionError if it does not come out.  Checks the hard
+    rules on the way through."""
+    days, _, _ = R.solve(pr, seed, restarts, iterations, verbose=False)
+    assert days is not None, "no rota came out"
+    bad = R.verify(pr, days)
+    assert not bad, bad
+    return days
+
+
+@contextlib.contextmanager
+def saved(wb, name="month.xlsx"):
+    """Saves the workbook in a temporary directory and yields the path."""
+    tmp = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmp, name)
+        wb.save(path)
+        yield path
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def quiet():
+    """Swallows whatever is printed and gives it back as text."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        yield buf
+
+
+# `rota.py` keeps its settings in module-level variables and `main()` changes
+# them while reading Options.txt.  A test that calls `main()` has to put them
+# back or it contaminates the ones that follow.
+_SETTINGS = ("SEED", "IDEAL_GAP", "RELAX_GAP", "GREEN_BONUS",
+             "COVERAGE_BY_BLOCK", "MANUAL_HOLIDAYS", "DEFAULT_YEAR",
+             "ITERATIONS", "RESTARTS")
+
+
+@contextlib.contextmanager
+def settings_restored():
+    before = dict((k, copy.deepcopy(getattr(R, k))) for k in _SETTINGS)
+    try:
+        yield
+    finally:
+        for k, v in before.items():
+            setattr(R, k, v)
+
+
+def audit(path, sheet="Mayo 26", gap=3, minimum=2, maximum=3):
+    """Runs verify.py on a file.  Returns (exit code, text)."""
+    with quiet() as buf:
+        code = V.main(path, sheet, minimum=minimum, maximum=maximum, gap=gap)
+    return code, buf.getvalue()

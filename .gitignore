@@ -1,21 +1,26 @@
-# --- Lo que genera el programa (se vuelve a crear solo) ---------------------
+# --- What the program generates (it recreates itself) ------------------------
 Provisional - *.xlsx
+*.backup-*.xlsx
 *.copia-*.xlsx
+Report *.txt
 Informe *.txt
 
-# --- Cuadrantes reales -------------------------------------------------------
-# El Excel de ejemplo (Provisional.xlsx) SÍ va al repositorio: los nombres que
-# lleva son ficticios ("Name Surname1"...).  Si algún día se trabaja con un
-# libro con nombres de verdad, añádelo aquí ANTES de hacer commit: los colores
-# de las celdas son datos de ausencias de personas reales.
+# --- Real rotas ---------------------------------------------------------------
+# The sample workbook (Provisional.xlsx) DOES go in the repository: the names in
+# it are fictitious ("Name Surname1"...).  If you ever work with a workbook that
+# has real names, add it here BEFORE committing: the cell colours are absence
+# data about real people.
 
-# --- Ficheros de trabajo, no del proyecto -----------------------------------
+# --- Working files, not part of the project ----------------------------------
 *.diff
 *.patch
 Claude outputs/
 
-# --- Python ------------------------------------------------------------------
+# --- Python -------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# --- Tests --------------------------------------------------------------------
+.pytest_cache/

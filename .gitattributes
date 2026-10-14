@@ -1,16 +1,16 @@
-# Sin esto, Git normaliza los saltos de línea según la configuración de cada
-# máquina (core.autocrlf), y eso rompe cosas al clonar desde Linux o Mac.
+# Without this, Git normalises line endings according to each machine's setting
+# (core.autocrlf), and that breaks things when cloning from Linux or Mac.
 
 * text=auto
 
-# El .bat lo ejecuta cmd.exe, que con saltos LF puede tragarse etiquetas y
-# bloques enteros.  Tiene que llegar en CRLF a todo el mundo.
+# The .bat is run by cmd.exe, which with LF endings can swallow labels and whole
+# blocks.  It has to arrive as CRLF for everybody.
 *.bat text eol=crlf
 
-# El Bloc de notas espera CRLF en estos dos (ver LEEME.md, "Codificaciones").
-# El BOM lo lleva el propio fichero; Git no lo toca.
-Opciones.txt        text eol=crlf
-EMPEZAR*.txt        text eol=crlf
+# Notepad expects CRLF in these two (see DOCUMENTATION.md, "Encodings").
+# The BOM is carried by the files themselves; Git does not touch it.
+Options.txt         text eol=crlf
+START*.txt          text eol=crlf
 
-# Los .xlsx son ficheros zip: que Git no intente normalizarlos jamás.
+# .xlsx files are zip archives: Git must never try to normalise them.
 *.xlsx binary
