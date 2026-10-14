@@ -20,6 +20,8 @@ examples/*/Report * (previous *).txt
 *.diff
 *.patch
 Claude outputs/
+# Excel's lock file while a workbook is open ("~$Provisional.xlsx")
+~$*
 
 # --- Python -------------------------------------------------------------------
 __pycache__/

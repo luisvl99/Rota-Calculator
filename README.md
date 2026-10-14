@@ -38,13 +38,29 @@ You paint the workbook, and the program reads the colours:
 
 ![Colour legend: red holiday, painted absences, green wishes, plain, green, red and blue 1s](examples/legend.png)
 
-### Three examples to read next
+### It remembers earlier months
+
+Keep one sheet per month in the same workbook, in order. Every sheet to the left
+of the month being made is read as history, so fairness is kept **over the whole
+year**, not month by month. Whoever got fewer weekends, Thursdays, Fridays or
+public holidays before gets more now, in proportion to the shifts they owe.
+
+In [example 04](examples/04-history), three people could not work any weekend in
+October. Made on its own, November shares its weekends evenly and they stay
+behind. Made by `rota.py` with October before it, November pays them back:
+
+![Two bar charts of weekend shifts per person over October and November: made on its own, three people end far short of their fair share; made by rota.py, the totals end next to it](examples/04-history/fairness.png)
+
+The 3-day gap crosses months too: a shift on October 30 rules out November 1.
+
+### Four examples to read next
 
 | Example | Shows |
 |---|---|
 | [01-basic](examples/01-basic) | A plain month: quotas, names, absences. |
 | [02-holidays-and-preferences](examples/02-holidays-and-preferences) | A red holiday, green wishes and one agreed shift. |
 | [03-touch-up](examples/03-touch-up) | A published rota where one person drops out: the fewest changes that fix it. |
+| [04-history](examples/04-history) | Two months in one workbook: November makes up for October's weekends, and the gap crosses the month boundary. |
 
 Each folder has the input, the options, the output, the report and a README
 saying what to look at. All the names are made up. Every example and picture is
@@ -93,7 +109,8 @@ of it and writes the `1`s back in.
 - Python 3.8+
 - `openpyxl` (the only dependency)
 - `matplotlib`, only to redraw the examples and the pictures in this README
-  (`python examples/build_examples.py`, which uses `tools/render_sheet.py`)
+  (`python examples/build_examples.py`, which uses `tools/render_sheet.py` and
+  `tools/draw_history.py`)
 
 On Windows, `GENERATE ROTA.bat` finds Python, offers to install it if it is
 missing (per-user, no admin rights), installs `openpyxl`, and runs the thing.

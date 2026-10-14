@@ -8,7 +8,9 @@ Rebuilds every example from nothing:
 For each folder it writes the input workbook and Options.txt, runs rota.py on
 them exactly as a user would (from inside the folder), audits the result with
 verify.py, and draws before.png and after.png with tools/render_sheet.py.  It
-also draws examples/legend.png.  The README.md of each folder is written by
+also draws examples/legend.png, and for 04-history the October sheet
+(history.png) and the two pictures of tools/draw_history.py (fairness.png,
+boundary.png).  The README.md of each folder is written by
 hand and is not touched -- but every line quoted in one of its ```text blocks
 is checked against that example's report, so the prose cannot drift away from
 what the program really prints.
@@ -24,8 +26,10 @@ import calendar
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 import openpyxl
@@ -35,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+import draw_history                     # noqa: E402
 import render_sheet                     # noqa: E402
 
 # --- colours (the same ones tools/render_sheet.py uses for the legend) -------
@@ -74,6 +79,14 @@ def month(path, sheet, year, mon, quotas, holidays=(), cannot=(), greens=(),
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = sheet
+    fill_month(ws, year, mon, quotas, holidays, cannot, greens, agreed)
+    wb.save(path)
+    freeze(path)
+
+
+def fill_month(ws, year, mon, quotas, holidays=(), cannot=(), greens=(),
+               agreed=()):
+    """Lays one month out on an empty sheet.  Same arguments as month()."""
     n_days = calendar.monthrange(year, mon)[1]
     col = dict((d, COL_DAY_1 + d - 1) for d in range(1, n_days + 1))
     row = dict((n, FIRST_ROW + i) for i, n in enumerate(quotas))
@@ -102,8 +115,6 @@ def month(path, sheet, year, mon, quotas, holidays=(), cannot=(), greens=(),
     for n, d in agreed:
         c = ws.cell(row=row[n], column=col[d])
         c.value, c.font = 1, Font(color=GREEN)
-    wb.save(path)
-    freeze(path)
 
 
 def freeze(path):
@@ -290,10 +301,94 @@ def example_03(solved_folder, sheet):
     check_quotes(folder, sheet)
 
 
+# Example 04: the three people who, in October, could not work any weekend.
+WEEKEND_COURSE = ("Hugo Lenz", "Irene Paz", "Jon Arana")
+
+
+def weekend_shifts(path, sheet):
+    """{name: weekend shifts} in one sheet of a workbook."""
+    ones, s = draw_history.shifts(path, sheet)
+    return {n: draw_history.weekend_count(d, s) for n, d in ones.items()}
+
+
+def example_04():
+    """Two months in one workbook.  In October three people could not work a
+    single weekend; November, made with October as history, makes it up to
+    them.  The same November made on its own is drawn next to it."""
+    folder = os.path.join(HERE, "04-history")
+    clean(folder)
+    earlier, sheet = "October 26", "November 26"
+    october = dict(quotas=dict(zip(PEOPLE, [8, 8, 7, 8, 7, 8, 8, 7, 8, 7])),
+                   cannot=[(n, d, d, COURSE) for n in WEEKEND_COURSE
+                           for d in range(1, 32)
+                           if datetime.date(2026, 10, d).weekday() >= 5]
+                   + [("Bruno Silva", 12, 16, VACATION)])
+    november = dict(quotas=dict(zip(PEOPLE, [7, 8, 7, 6, 8, 8, 7, 8, 6, 7])),
+                    cannot=[("Carla Nieto", 9, 13, VACATION),
+                            ("Fabio Rossi", 23, 27, DAY_OFF)])
+
+    tmp = tempfile.mkdtemp()
+    try:
+        # October, solved by rota.py like any other month: the history.
+        month(os.path.join(tmp, "Rota.xlsx"), earlier, 2026, 10, **october)
+        options(tmp, earlier)
+        run([os.path.join(ROOT, "rota.py")], tmp)
+        wb = openpyxl.load_workbook(os.path.join(tmp, output_of(earlier)))
+        fill_month(wb.create_sheet(sheet), 2026, 11, **november)
+        wb.save(os.path.join(folder, "Rota.xlsx"))
+        freeze(os.path.join(folder, "Rota.xlsx"))
+
+        # The same November on its own, with no October before it.  Only for
+        # the comparison in fairness.png; it is not kept.
+        alone_dir = os.path.join(tmp, "alone")
+        os.makedirs(alone_dir)
+        month(os.path.join(alone_dir, "Rota.xlsx"), sheet, 2026, 11,
+              **november)
+        options(alone_dir, sheet)
+        run([os.path.join(ROOT, "rota.py")], alone_dir)
+        alone = weekend_shifts(os.path.join(alone_dir, output_of(sheet)),
+                               sheet)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    options(folder, sheet)
+    run([os.path.join(ROOT, "rota.py")], folder)
+    after = os.path.join(folder, output_of(sheet))
+    freeze(after)
+    print("  %s: %s" % (os.path.basename(folder),
+                        run([os.path.join(ROOT, "verify.py"), after, sheet],
+                            folder).strip().splitlines()[-1].strip()))
+
+    # fairness.png: the fair share is worked out the way rota.py does it --
+    # each person's total shifts times the fraction of all shifts that fall
+    # on a weekend.
+    before = weekend_shifts(after, earlier)
+    remembered = weekend_shifts(after, sheet)
+    t_ones, _ = draw_history.shifts(after, earlier)
+    n_ones, _ = draw_history.shifts(after, sheet)
+    total = dict((n, len(t_ones[n]) + len(n_ones[n])) for n in PEOPLE)
+    p = float(sum(before.values()) + sum(remembered.values())) / \
+        sum(total.values())
+    share = dict((n, total[n] * p) for n in PEOPLE)
+    draw_history.fairness_chart(PEOPLE, before, alone, remembered, share,
+                                os.path.join(folder, "fairness.png"),
+                                "October", "November")
+    draw_history.boundary(after, earlier, sheet,
+                          os.path.join(folder, "boundary.png"))
+    render_sheet.render(after, earlier, os.path.join(folder, "history.png"),
+                        title="The history: October, already worked (sheet "
+                              "'%s')" % earlier)
+    render_sheet.render(after, sheet, os.path.join(folder, "after.png"),
+                        title="November, made by rota.py with October as "
+                              "history")
+    check_quotes(folder, sheet)
+
+
 def main():
     folder, sheet = example_01()
     example_02()
     example_03(folder, sheet)
+    example_04()
     render_sheet.draw_legend(os.path.join(HERE, "legend.png"))
     print("All examples rebuilt.")
     return 0
