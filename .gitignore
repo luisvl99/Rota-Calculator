@@ -5,6 +5,11 @@ Provisional - *.xlsx
 Report *.txt
 Informe *.txt
 
+# ...except in examples/: there the outputs ARE the documentation (made-up
+# names, rebuilt by examples/build_examples.py), so they are let back in.
+!examples/*/Report *.txt
+examples/*/Report * (previous *).txt
+
 # --- Real rotas ---------------------------------------------------------------
 # The sample workbook (Provisional.xlsx) DOES go in the repository: the names in
 # it are fictitious ("Name Surname1"...).  If you ever work with a workbook that

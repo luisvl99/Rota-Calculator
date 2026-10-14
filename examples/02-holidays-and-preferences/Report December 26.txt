@@ -1,0 +1,26 @@
+﻿
+SHARE BY BLOCK  (running total, including this month)
+  p_b target: M-T-W=38.7%  Thursday=13.3%  Friday=8.0%  S-S=32.0%  Pre-holiday=4.0%  Holiday=4.0%
+
+DOCTOR               N days of month  |     M-T-W  Thursday    Friday       S-S Pre-holiday   Holiday |   TOT greens
+--------------------------------------------------------------------------------------------------------------------
+Alba Moreno          6 1,4,8,12,17,20 |  2(-0.3)  1(+0.2)  1(+0.5)  2(+0.1)         .         . |     6   0/0
+Bruno Silva          8 2,6,10,13,18,23,26,29 |  3(-0.1)  1(-0.1)  1(+0.4)  3(+0.4)         .         . |     8   0/1
+Carla Nieto          8 4,7,10,15,20,24,27,30 |  3(-0.1)  1(-0.1)  1(+0.4)  2(-0.6)  1(+0.7)         . |     8   0/2
+Dario Vidal          7 7,13,16,21,24,27,31 |  3(+0.3)  1(+0.1)  0(-0.6)  2(-0.2)  1(+0.7)         . |     7   0/0
+Elena Ortiz          8 1,5,11,14,17,20,26,29 |  3(-0.1)  1(-0.1)  1(+0.4)  3(+0.4)         .         . |     8   1/2
+Fabio Rossi          8 5,8,11,15,19,23,26,31 |  3(-0.1)  1(-0.1)  1(+0.4)  3(+0.4)         .         . |     8   1/1
+Gala Ibarra          8 2,5,10,13,18,21,25,28 |  3(-0.1)  1(-0.1)  1(+0.4)  2(-0.6)         .  1(+0.7) |     8   0/0
+Hugo Lenz            8 3,9,12,16,19,24,27,30 |  3(-0.1)  1(-0.1)  0(-0.6)  3(+0.4)  1(+0.7)         . |     8   2/2
+Irene Paz            7 3,6,9,12,22,25,28 |  3(+0.3)  1(+0.1)  0(-0.6)  2(-0.2)         .  1(+0.7) |     7   0/0
+Jon Arana            7 3,6,9,14,19,22,25 |  3(+0.3)  1(+0.1)  0(-0.6)  2(-0.2)         .  1(+0.7) |     7   0/0
+
+  (in brackets: deviation from their proportional share)
+  worst fitted: Hugo Lenz (1.18), Jon Arana (1.06), Irene Paz (1.06), Dario Vidal (1.06)
+
+DAILY COVERAGE
+  day     1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+  block   T  W  T  F  S  S  M  T  W  T  F  S  S  M  T  W  T  F  S  S  M  T  W  p  H  S  S  M  T  W  T
+  n doc   2  2  3  2  3  3  2  2  3  3  2  3  3  2  2  2  2  2  3  3  2  2  2  3  3  3  3  2  2  2  2
+  total 75 shifts;  days with 3 doctors: 13;  with 2: 18
+  green preferences met: 4 shifts on green out of 75 shifts in total (there were 8 green cells)

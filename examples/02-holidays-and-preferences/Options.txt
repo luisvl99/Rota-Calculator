@@ -1,0 +1,12 @@
+﻿# Options for this example.  Every value is explained in the Options.txt at the
+# top of the repository.
+
+MONTH = December 26
+EXCEL FILE = Rota.xlsx
+VARIANT = 1
+DOCTORS ON WEEKENDS AND HOLIDAYS = 3
+DOCTORS ON WEEKDAYS = AUTOMATIC
+PREFERENCE WEIGHT = NORMAL
+KEEP EXISTING ONES = YES
+MINIMUM GAP BETWEEN SHIFTS = AUTOMATIC
+QUALITY = NORMAL

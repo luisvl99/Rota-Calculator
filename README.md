@@ -8,6 +8,66 @@ and public holidays fairly across the year.
 
 It is a real tool, in real use, for a rota of ~27 doctors over ~31 days.
 
+## Quick start in 60 seconds
+
+```bash
+git clone https://github.com/luisvl99/Hospital-Shift-Scheduler.git
+cd Hospital-Shift-Scheduler/examples/01-basic
+pip install openpyxl
+python ../../rota.py
+```
+
+That reads `Rota.xlsx` and `Options.txt` in that folder and writes
+`Rota - NOVEMBER 26.xlsx` next to them. You start from this:
+
+![Before: ten names, the shifts each one owes, and the days they cannot work painted in](examples/01-basic/before.png)
+
+and get this: every person on exactly the shifts they owe, never on a painted
+day, 2–3 people every day, nobody twice within 3 days, and weekends spread
+fairly.
+
+![After: the same sheet with the 1s written in and a TOTAL SHIFTS row](examples/01-basic/after.png)
+
+On Windows you can skip the command line: `GENERATE ROTA.bat`, at the top of
+the repository, offers to install Python if it is missing, installs `openpyxl`
+and runs the workbook named in the `Options.txt` next to it.
+
+### What the colours mean
+
+You paint the workbook, and the program reads the colours:
+
+![Colour legend: red holiday, painted absences, green wishes, plain, green, red and blue 1s](examples/legend.png)
+
+### Three examples to read next
+
+| Example | Shows |
+|---|---|
+| [01-basic](examples/01-basic) | A plain month: quotas, names, absences. |
+| [02-holidays-and-preferences](examples/02-holidays-and-preferences) | A red holiday, green wishes and one agreed shift. |
+| [03-touch-up](examples/03-touch-up) | A published rota where one person drops out: the fewest changes that fix it. |
+
+Each folder has the input, the options, the output, the report and a README
+saying what to look at. All the names are made up. Every example and picture is
+rebuilt by `python examples/build_examples.py`, never edited by hand.
+
+### What happens when you run it
+
+The numbers match the steps `rota.py` prints on screen.
+
+```mermaid
+flowchart TD
+    O["0) Options.txt<br/>which sheet, which file, coverage, quality"] --> H
+    X[("Workbook .xlsx<br/>one sheet per month")] --> H
+    H["1) History<br/>earlier sheets: running totals per person,<br/>last month's final shifts"] --> S
+    S["2) Read the month's sheet<br/>quotas, colours, holidays, 1s already there"] --> C
+    C{"Checks<br/>can a rota exist at all?"} -- "no: says why,<br/>writes nothing" --> F(["stop"])
+    C -- yes --> Q["3) Search<br/>simulated annealing; the 3-day gap drops<br/>to 2, then 1, only if the month needs it"]
+    Q --> V{"4) Verify<br/>the 5 hard rules, one by one"}
+    V -- "any failure:<br/>writes nothing" --> F
+    V -- "all OK" --> W["5) Write<br/>a new workbook + the report .txt"]
+    W --> A["verify.py<br/>independent audit, shares no code"]
+```
+
 > **Language:** the code, the messages and the documentation are in English. The
 > workbook it reads belongs to a Spanish hospital, so Spanish month names,
 > weekday letters, row labels and option keys are all still understood — see
@@ -32,6 +92,8 @@ of it and writes the `1`s back in.
 
 - Python 3.8+
 - `openpyxl` (the only dependency)
+- `matplotlib`, only to redraw the examples and the pictures in this README
+  (`python examples/build_examples.py`, which uses `tools/render_sheet.py`)
 
 On Windows, `GENERATE ROTA.bat` finds Python, offers to install it if it is
 missing (per-user, no admin rights), installs `openpyxl`, and runs the thing.
@@ -40,8 +102,8 @@ Nothing else needed.
 ```bash
 pip install openpyxl
 python rota.py                        # options come from Options.txt
-python rota.py --sheet Septiembre --dry-run
-python verify.py "Provisional - AGOSTO.xlsx" Agosto
+python rota.py --dry-run              # compute and report, write no workbook
+python verify.py "examples/01-basic/Rota - NOVEMBER 26.xlsx" "November 26"
 python tests/run.py                   # the test suite
 ```
 
@@ -52,7 +114,7 @@ This is the actual API. Nothing is hard-coded — the layout is detected.
 | What | Where |
 |---|---|
 | Day numbers | A row of `1, 2, 3, …` (28+ consecutive cells) |
-| Weekday letters | `L M X J V S D` in the row above the numbers (optional; otherwise derived from the sheet name) |
+| Weekday letters | `L M X J V S D` (or `Mo Tu We Th Fr Sa Su`, as in the examples) in the row above the numbers (optional; otherwise derived from the sheet name) |
 | Names | The column immediately left of day 1 |
 | Shifts owed | The column left of the names |
 | Cannot work | Cell filled **any colour except green** |
@@ -96,17 +158,20 @@ stop being a second opinion.
 That matters more than usual here, because of the disclosure below.
 
 ```
-$ python verify.py "Provisional - AGOSTO.xlsx" Agosto 2
-Independent check of 'Agosto'  (27 doctors, 31 days)
-  gap demanded    : 2 day(s)   <-- RELAXED, the normal is 3
-  smallest gap    : 2 day(s) between two shifts of the same person
-  shifts assigned : 83
-  doctors per day : 21 days with 3, 10 days with 2
-  on a green cell : 20 of 89 green cells
-  previous month  : Julio 26
+$ python verify.py "examples/02-holidays-and-preferences/Rota - DECEMBER 26.xlsx" "December 26"
+Independent check of 'December 26'  (10 doctors, 31 days)
+  gap demanded    : 3 day(s)
+  smallest gap    : 3 day(s) between two shifts of the same person
+  shifts assigned : 75
+  doctors per day : 13 days with 3, 18 days with 2
+  on a green cell : 4 of 8 green cells
+  previous month  : none
 
-  ALL CORRECT: colours, 2-3 doctors/day, quotas and a gap of 2 day(s).
+  ALL CORRECT: colours, 2-3 doctors/day, quotas and a gap of 3 day(s).
 ```
+
+Pass a third argument to audit a month generated with the gap relaxed:
+`python verify.py <workbook> <sheet> 2`.
 
 ## Tests
 

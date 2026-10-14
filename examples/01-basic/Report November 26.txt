@@ -1,0 +1,26 @@
+﻿
+SHARE BY BLOCK  (running total, including this month)
+  p_b target: M-T-W=36.1%  Thursday=13.9%  Friday=12.5%  S-S=37.5%
+
+DOCTOR               N days of month  |     M-T-W  Thursday    Friday       S-S Pre-holiday   Holiday |   TOT greens
+--------------------------------------------------------------------------------------------------------------------
+Alba Moreno          7 1,5,8,16,20,24,30 |  3(+0.5)  1(+0.0)  1(+0.1)  2(-0.6)         .         . |     7   0/0
+Bruno Silva          8 3,6,11,15,19,22,25,28 |  3(+0.1)  1(-0.1)  1(+0.0)  3(+0.0)         .         . |     8   0/0
+Carla Nieto          7 1,5,8,15,18,27,30 |  2(-0.5)  1(+0.0)  1(+0.1)  3(+0.4)         .         . |     7   0/0
+Dario Vidal          6 2,6,9,12,15,21 |  2(-0.2)  1(+0.2)  1(+0.2)  2(-0.2)         .         . |     6   0/0
+Elena Ortiz          8 3,7,13,16,19,22,25,28 |  3(+0.1)  1(-0.1)  1(+0.0)  3(+0.0)         .         . |     8   0/0
+Fabio Rossi          8 2,5,8,11,14,17,21,27 |  3(+0.1)  1(-0.1)  1(+0.0)  3(+0.0)         .         . |     8   0/0
+Gala Ibarra          7 1,6,12,17,21,24,29 |  2(-0.5)  1(+0.0)  1(+0.1)  3(+0.4)         .         . |     7   0/0
+Hugo Lenz            8 4,7,10,13,18,22,26,29 |  3(+0.1)  1(-0.1)  1(+0.0)  3(+0.0)         .         . |     8   0/0
+Irene Paz            6 9,14,20,23,26,29 |  2(-0.2)  1(+0.2)  1(+0.2)  2(-0.2)         .         . |     6   0/0
+Jon Arana            7 4,7,10,14,19,23,28 |  3(+0.5)  1(+0.0)  0(-0.9)  3(+0.4)         .         . |     7   0/0
+
+  (in brackets: deviation from their proportional share)
+  worst fitted: Jon Arana (1.13), Alba Moreno (0.63), Gala Ibarra (0.44), Carla Nieto (0.44)
+
+DAILY COVERAGE
+  day     1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+  block   S  M  T  W  T  F  S  S  M  T  W  T  F  S  S  M  T  W  T  F  S  S  M  T  W  T  F  S  S  M
+  n doc   3  2  2  2  3  3  3  3  2  2  2  2  2  3  3  2  2  2  3  2  3  3  2  2  2  2  2  3  3  2
+  total 72 shifts;  days with 3 doctors: 12;  with 2: 18
+  green preferences met: 0 shifts on green out of 72 shifts in total (there were 0 green cells)
