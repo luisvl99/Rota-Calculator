@@ -410,6 +410,36 @@ class WhatTheMessagesSay(unittest.TestCase):
             self.assertRegex(text, r"\n%s +6 " % n)
 
 
+class TheSummaryTables(unittest.TestCase):
+
+    def test_a_this_month_table_in_the_letter_row_is_found(self):
+        """Before: only the day-number row was searched for the table headers,
+        and its first table was taken as THIS MONTH.  'Julio 26 ' has its THIS
+        MONTH headers in the letter row and HASTA AHORA in the day row, so
+        HASTA AHORA was taken as THIS MONTH: computing that month would have
+        written this month's counts over the running totals."""
+        wb = book()
+        ws = wb["Junio 26"]
+        for k, h in enumerate(common.HEADERS):
+            ws.cell(row=common.LETTER_ROW, column=34 + k).value = h
+            ws.cell(row=common.DAY_ROW, column=42 + k).value = h
+        ws.cell(row=common.LETTER_ROW, column=42).value = "HASTA AHORA"
+        month, so_far = R.locate_columns(R.Sheet(wb, "Junio 26"))
+        self.assertEqual((month["MTW"], so_far["MTW"]), (34, 42))
+
+    def test_untitled_tables_keep_the_old_order(self):
+        wb = book()
+        common.tables(wb, titles=(None, None))
+        month, so_far = R.locate_columns(R.Sheet(wb, "Junio 26"))
+        self.assertEqual((month["MTW"], so_far["MTW"]), (34, 42))
+
+    def test_the_titles_decide_which_is_which(self):
+        wb = book()
+        common.tables(wb, titles=("HASTA ESTE MES", "ESTE MES"))
+        month, so_far = R.locate_columns(R.Sheet(wb, "Junio 26"))
+        self.assertEqual((month["MTW"], so_far["MTW"]), (42, 34))
+
+
 class TheShouldRowIsTakenAsWritten(unittest.TestCase):
     """Before: the numbers of the 'Should' row were squeezed into 2-3, so a day
     that asked for 4 got 3 without a word, and verify.py squeezed them the same

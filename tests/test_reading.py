@@ -7,6 +7,7 @@ The workbook is the program's interface.  Everything it knows comes from where
 the day numbers are, what colour each cell is and what colour the text of each
 `1` is.  If this is read wrong, nothing else matters.
 """
+import re
 import unittest
 
 from openpyxl.styles import Font, PatternFill
@@ -266,6 +267,129 @@ class TheShouldRow(unittest.TestCase):
         self.assertEqual(code, 1, text[-2000:])
         self.assertIn("cell C16 of the 'Should' row (day 1) holds '3 o 4'",
                       text)
+
+
+class TheSoFarTable(unittest.TestCase):
+    """The SO FAR (HASTA AHORA) table of the first month: what each person had
+    done before it, for a sheet used on its own.  It includes the month it
+    sits in, so what counts is SO FAR minus THIS MONTH."""
+
+    BEFORE = [5, 1, 2, 4, 0, 0, 12]          # in the order of common.HEADERS
+
+    def _hist(self, pr, i=0):
+        return dict(zip(R.BLOCKS, pr.hist[i])), pr.T[i] - pr.req[i]
+
+    def test_a_sheet_on_its_own_starts_from_it(self):
+        wb = book()
+        common.tables(wb, so_far={0: self.BEFORE})
+        _, pr = common.problem(wb)
+        self.assertEqual(self._hist(pr), (
+            {"MTW": 5, "THU": 1, "FRI": 2, "SS": 4, "PRE": 0, "HOL": 0}, 12))
+        self.assertEqual(pr.hist[1], [0] * 6)
+        self.assertTrue(any("Doctor 02" in m and "history" in m
+                            for m in pr.warnings), pr.warnings)
+
+    def test_this_month_is_taken_off(self):
+        wb = book(ones=[(0, 1), (0, 8), (0, 15), (0, 22)])
+        common.tables(wb, so_far={0: [7, 2, 2, 5, 0, 0, 16]},
+                      this_month={0: [2, 1, 0, 1, 0, 0, 4]})
+        _, pr = common.problem(wb)
+        self.assertEqual(pr.hist[0], self.BEFORE[:6])
+        self.assertEqual(self._hist(pr)[1], 12)
+
+    def test_what_it_writes_reads_back_the_same(self):
+        """Computing the month again must not count it twice."""
+        wb = book()
+        _, so_far_col = common.tables(wb, so_far={0: self.BEFORE})
+        hist, histT, _, _ = R.build_history(wb, [])
+        h = R.Sheet(wb, "Junio 26")
+        start = R.starting_totals(h)
+        R.add_history(hist, histT, start)
+        pr = R.Problem(h, None, hist, histT)
+        R.write_rota(h, pr, common.solve(pr), hist, histT)
+        total_cell = wb["Junio 26"].cell(row=row(0), column=so_far_col + 6)
+        self.assertEqual(total_cell.value, 12 + 6)
+        again = R.starting_totals(R.Sheet(wb, "Junio 26"))
+        self.assertEqual(again[0]["Doctor 01"], start[0]["Doctor 01"])
+        self.assertEqual(again[1]["Doctor 01"], 12)
+        self.assertEqual(sum(again[1].values()), 12)     # the rest: 0 before
+        self.assertIn("minus THIS MONTH", again[2][0])
+
+    def test_a_copy_of_last_month_stops_it(self):
+        """THIS MONTH full and no 1s: there is no telling whether SO FAR
+        already includes this month."""
+        wb = book()
+        common.tables(wb, so_far={0: [7, 2, 2, 5, 0, 0, 16]},
+                      this_month={0: [2, 1, 0, 1, 0, 0, 4]})
+        with self.assertRaises(ValueError) as e:
+            common.problem(wb)
+        self.assertIn("Doctor 01: THIS MONTH says 4, the row has 0 (SO FAR "
+                      "minus THIS MONTH: 12)", str(e.exception))
+        self.assertIn("empty the THIS MONTH table", str(e.exception))
+
+    def test_without_a_this_month_table_it_stops(self):
+        wb = book()
+        common.tables(wb, so_far={0: self.BEFORE},
+                      titles=(False, "HASTA AHORA"))
+        with self.assertRaisesRegex(ValueError, "need a THIS MONTH"):
+            common.problem(wb)
+
+    def test_anything_but_whole_numbers_stops_it(self):
+        for value, says in (("=AH4", "holds a formula, =AH4"),
+                            ("doce", "holds 'doce'"), (2.5, "holds '2.5'")):
+            with self.subTest(value=value):
+                wb = book()
+                common.tables(wb, so_far={0: [value] + self.BEFORE[1:]})
+                with self.assertRaisesRegex(
+                        ValueError, r"cell AP4 of the SO FAR .*Doctor 01, "
+                                    r"M-T-W\) %s" % re.escape(says)):
+                    common.problem(wb)
+
+    def test_a_total_that_does_not_add_up_stops_it(self):
+        wb = book()
+        common.tables(wb, so_far={0: self.BEFORE[:6] + [13]})
+        with self.assertRaisesRegex(ValueError, "does not add up"):
+            common.problem(wb)
+
+    def test_missing_block_columns_count_as_zero(self):
+        """The sample 'Julio 26 ' has no PRE or HOL columns in HASTA AHORA."""
+        wb = book()
+        common.tables(wb, so_far={0: [5, 1, 2, 4, 13]},
+                      this_month={}, headers=("L-M-X", "J", "V", "S-D", "TOTAL"))
+        h = R.Sheet(wb, "Junio 26")
+        hist, total, notes = R.starting_totals(h)
+        self.assertEqual(hist["Doctor 01"]["PRE"], 0)
+        self.assertEqual(total["Doctor 01"], 13)
+        self.assertIn("no Pre-holiday or Holiday columns", notes[1])
+
+    def test_the_first_month_of_a_workbook_starts_the_ones_after_it(self):
+        wb = book(sheet="Mayo 26", n_days=31, ones=[(0, 4), (0, 11)])
+        common.tables(wb, "Mayo 26", n_days=31,
+                      so_far={0: [7, 1, 2, 4, 0, 0, 14]},
+                      this_month={0: [2, 0, 0, 0, 0, 0, 2]})
+        book(wb=wb)
+        # only the first month's table is read: this one is output
+        common.tables(wb, so_far={0: [99, 0, 0, 0, 0, 0, 99]})
+        _, pr = common.problem(wb, earlier=["Mayo 26"])
+        # 5 before May, plus the Mondays 4 and 11 of May
+        self.assertEqual(pr.hist[0], [7, 1, 2, 4, 0, 0])
+        self.assertEqual(self._hist(pr)[1], 14)
+
+    def test_the_screen_and_the_report_say_where_it_came_from(self):
+        wb = book()
+        common.tables(wb, so_far={0: self.BEFORE})
+        with common.saved(wb) as path, common.settings_restored(), \
+                common.quiet() as out:
+            code = R.main(["--options", path + ".none.txt", "--excel", path,
+                           "--sheet", "Junio 26", "--dry-run",
+                           "--iter", "20000", "--restarts", "1"])
+        text = out.getvalue()
+        self.assertEqual(code, 0, text[-2000:])
+        self.assertRegex(text, r"SHARE BY BLOCK .*\n  history before 'Junio "
+                               r"26': its SO FAR table, 1 person with 12 "
+                               r"shifts")
+        self.assertIn("OK  5. nobody repeats within 3 days (there is no last "
+                      "month to check against)", text)
 
 
 # --- small helpers to build theme and indexed colours ------------------------

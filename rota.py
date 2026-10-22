@@ -541,6 +541,31 @@ def _starts_with_label(text, labels):
     return False
 
 
+def _count_in(c, where, what):
+    """The whole number >= 0 in cell `c`, or None if it is empty.  A number
+    typed as text ("3") counts.  Anything else -- "3 o 4", a formula, 2.5, -1,
+    TRUE -- raises ValueError starting with `where`; `what` is what the number
+    counts ("doctors for that day").  The workbook is opened without Excel's
+    calculated values, so a formula cannot be read."""
+    x = c.value
+    if isinstance(x, str):
+        x = x.strip()
+        if re.fullmatch(r"\d+", x):
+            x = int(x)
+    if x is None or x == "":
+        return None
+    if isinstance(x, str) and x.startswith("="):
+        raise ValueError(
+            "%s holds a formula, %s.  I cannot work formulas out: type the "
+            "number of %s instead, or leave the cell empty." % (where, x, what))
+    if (not isinstance(x, (int, float)) or isinstance(x, bool)
+            or not float(x).is_integer() or x < 0):
+        raise ValueError(
+            "%s holds '%s'.  Write the number of %s as a whole number, or "
+            "leave the cell empty." % (where, x, what))
+    return int(x)
+
+
 def sheet_date(name):
     """Works out (year, month) from the sheet name: 'Julio 26 ' -> (2026, 7)."""
     if name in MANUAL_SHEET_DATE:
@@ -840,31 +865,16 @@ class Sheet:
         out = {}
         for d in range(1, self.n_days + 1):
             c = self.ws.cell(row=r, column=self.col_of(d))
-            x = c.value
-            if isinstance(x, str):
-                x = x.strip()
-                if re.fullmatch(r"\d+", x):
-                    x = int(x)
-            if x is None or x == "":
-                continue
             where = ("In sheet '%s', cell %s of the 'Should' row (day %d)"
                      % (self.name, c.coordinate, d))
-            if isinstance(x, str) and x.startswith("="):
-                raise ValueError(
-                    "%s holds a formula, %s.  I cannot work formulas out: type "
-                    "the number of doctors for that day instead, or leave the "
-                    "cell empty." % (where, x))
-            if (not isinstance(x, (int, float)) or isinstance(x, bool)
-                    or not float(x).is_integer() or x < 0):
-                raise ValueError(
-                    "%s holds '%s'.  Write how many doctors work that day as a "
-                    "whole number, or leave the cell empty so that Options.txt "
-                    "decides." % (where, x))
+            x = _count_in(c, where, "doctors for that day")
+            if x is None:
+                continue
             if x > len(self.rows):
                 raise ValueError(
                     "%s asks for %d doctors, but the sheet only has %d."
                     % (where, x, len(self.rows)))
-            out[d] = int(x)
+            out[d] = x
         return out
 
     def palette_summary(self):
@@ -878,11 +888,129 @@ class Sheet:
 # 4. HISTORY ("SO FAR")
 # =============================================================================
 
-def build_history(wb, earlier_sheets, verbose=False):
+def starting_totals(sheet):
+    """What each person had done BEFORE the month in `sheet`, read from its
+    SO FAR table minus its THIS MONTH table.
+
+    Only the first month of the workbook is read like this.  For a sheet used
+    on its own, that is the month being computed; in a workbook, it is what
+    happened before the workbook began.  Every later month counts its 1s.
+
+    SO FAR includes the month it sits in: the program writes it that way, and
+    so do the formulas of the real workbook.  Read on its own, the first run
+    would see the totals before the month and a second run those totals plus
+    the month.  SO FAR minus THIS MONTH is right both times, because the
+    program writes the two together.  A THIS MONTH that does not match the 1s
+    in the grid means a sheet copied from last month, or 1s changed by hand
+    after a run.  There is no telling which, so it stops and asks.
+
+    Returns (hist, total, notes): {name: {block: n}}, {name: n} and lines for
+    the screen.  None if the sheet has no SO FAR table.  A person whose SO FAR
+    row is empty has no history, like a newcomer."""
+    month_col, running_col = locate_columns(sheet)
+    if not running_col:
+        return None
+    so_name, tm_name = "SO FAR (HASTA AHORA)", "THIS MONTH (ESTE MES)"
+
+    def label(k):
+        return BLOCK_NAME.get(k, k)
+
+    missing = [label(k) for k in running_col if k not in month_col]
+    if missing:
+        raise ValueError(
+            "Sheet '%s' has a %s table, and to read it I need a %s table "
+            "with the same columns next to it; it is missing %s.  Without it, "
+            "each time the month is computed again it would be counted twice."
+            % (sheet.name, so_name, tm_name, ", ".join(missing)))
+    ws = sheet.ws
+    asg = sheet.assignments()
+    hist, total, odd = {}, {}, []
+    subtracted = False
+    for r in sheet.rows:
+        who = sheet.names[r]
+
+        def read(cols, k, table):
+            c = ws.cell(row=r, column=cols[k])
+            return _count_in(c, "In sheet '%s', cell %s of the %s table (%s, "
+                             "%s)" % (sheet.name, c.coordinate, table, who,
+                                      label(k)), "shifts")
+
+        so = dict((k, read(running_col, k, so_name)) for k in running_col)
+        tm = dict((k, read(month_col, k, tm_name)) for k in month_col)
+        if all(v is None for v in so.values()):
+            continue
+        before = {}
+        for k in running_col:
+            before[k] = (so[k] or 0) - (tm[k] or 0)
+            if before[k] < 0:
+                raise ValueError(
+                    "In sheet '%s', %s has %d %s shifts in %s but %d in %s.  "
+                    "%s includes this month, so it cannot be smaller."
+                    % (sheet.name, who, so[k] or 0, label(k), so_name,
+                       tm[k], tm_name, so_name))
+        blocks = dict((b, before.get(b, 0)) for b in BLOCKS)
+        t = before["TOTAL"] if so.get("TOTAL") is not None \
+            else sum(blocks.values())
+        # without every block column, TOTAL may hold shifts no column shows
+        if (t != sum(blocks.values()) if all(b in running_col for b in BLOCKS)
+                else t < sum(blocks.values())):
+            raise ValueError(
+                "In sheet '%s', the %s row of %s does not add up: before this "
+                "month the blocks come to %d shifts and the TOTAL to %d."
+                % (sheet.name, so_name, who, sum(blocks.values()), t))
+        if any(v is not None for v in tm.values()):
+            subtracted = True
+            this_month = (tm["TOTAL"] if tm.get("TOTAL") is not None
+                          else sum(v or 0 for k, v in tm.items()
+                                   if k != "TOTAL"))
+            if this_month != len(asg[r]):
+                odd.append("%s: THIS MONTH says %d, the row has %d (SO FAR "
+                           "minus THIS MONTH: %d)"
+                           % (who, this_month, len(asg[r]), t))
+        hist[who], total[who] = blocks, t
+    if odd:
+        raise ValueError(
+            "In sheet '%s', the %s table does not match the 1s in the grid, so "
+            "I cannot tell what the %s table means:\n       - %s\n     If this "
+            "sheet started as a copy of last month's, empty the THIS MONTH "
+            "table: SO FAR then counts as the totals before this month.  If "
+            "you changed 1s by hand after the program filled the month, put "
+            "the totals before this month in SO FAR (the last number on each "
+            "line above) and empty THIS MONTH."
+            % (sheet.name, tm_name, so_name, "\n       - ".join(odd)))
+    notes = ["history before '%s': its SO FAR table%s, %d %s with %d shifts"
+             % (sheet.name, " minus THIS MONTH" if subtracted else "",
+                len(total), "person" if len(total) == 1 else "people",
+                sum(total.values()))]
+    lacking = [BLOCK_NAME[b] for b in BLOCKS if b not in running_col]
+    if total and lacking:
+        notes.append("the SO FAR table has no %s column%s: before '%s' those "
+                     "count as 0%s" % (" or ".join(lacking),
+                                       "s" if len(lacking) > 1 else "",
+                                       sheet.name,
+                                       ", and their shifts only in each "
+                                       "person's total"
+                                       if "TOTAL" in running_col else ""))
+    return hist, total, notes
+
+
+def add_history(hist, total, start):
+    """Adds the result of starting_totals() to the running totals."""
+    for who, blocks in start[0].items():
+        for b in BLOCKS:
+            hist[who][b] += blocks[b]
+    for who, t in start[1].items():
+        total[who] += t
+
+
+def build_history(wb, earlier_sheets, verbose=False, notes=None):
     """Recomputes the running totals per doctor and block from earlier sheets.
 
     It does not trust the workbook's own formulas: in 'Julio 26 ' rows 25-29 are
-    crossed over and some of the sums point at the wrong cell.
+    crossed over and some of the sums point at the wrong cell.  The only table
+    it reads is the SO FAR of the first month, for what came before it (see
+    starting_totals); if no earlier sheet is a month, the caller reads the one
+    being computed.  Lines about that go into `notes`, if given.
 
     Returns (hist, total, last, skipped):
       last    = the last monthly sheet that could be read, which is the one the
@@ -902,9 +1030,12 @@ def build_history(wb, earlier_sheets, verbose=False):
     detail = []
     last = None
     skipped = []
+    said = []
     for name in earlier_sheets:
         try:
             h = Sheet(wb, name)
+            # the first month's SO FAR table, if any, says what came before
+            start = starting_totals(h) if last is None else None
         except NotAMonth as e:
             skipped.append((name, str(e).split(".")[0]))
             continue
@@ -914,6 +1045,9 @@ def build_history(wb, earlier_sheets, verbose=False):
                 "counts for the history and for the gap with last month: fix "
                 "it and run again.  If it is not a month at all, move it after "
                 "the month being computed." % e)
+        if start:
+            add_history(hist, total, start)
+            said.extend(start[2])
         last = h
         asg = h.assignments()
         n = 0
@@ -924,7 +1058,11 @@ def build_history(wb, earlier_sheets, verbose=False):
                 total[who] += 1
                 n += 1
         detail.append((name, n, sorted(h.holidays), sorted(h.pre_holidays)))
+    if notes is not None:
+        notes.extend(said)
     if verbose:
+        for m in said:
+            print("   " + m)
         for name, n, f, p in detail:
             print("   %-14s %3d shifts  holidays=%s pre-holidays=%s"
                   % (name, n, f, p))
@@ -1882,33 +2020,77 @@ HEADER_ALIASES = {
     "TOTAL": "TOTAL",
 }
 
+# Titles over the two tables, which say which one is which.  Looked for as
+# whole words anywhere in the title, SO FAR first: "HASTA ESTE MES" (up to this
+# month) is a SO FAR table.
+SO_FAR_TITLES = ("hasta", "so far", "to date", "until now", "acumulado",
+                 "acumulados", "running total", "running totals")
+MONTH_TITLES = ("este mes", "this month", "mes actual")
+
+
+def _has_words(text, labels):
+    words = re.findall(r"[^\W_]+", _norm(text))
+    for label in labels:
+        want = _norm(label).split()
+        if any(words[i:i + len(want)] == want for i in range(len(words))):
+            return True
+    return False
+
 
 def locate_columns(sheet):
     """Finds the 'THIS MONTH' and 'SO FAR' columns by reading the headers that
     are already in the sheet.  Returns (month, running) as dicts
-    block_key -> column."""
+    block_key -> column.
+
+    The headers may be in the day-number row or in the letter row above it,
+    and a title over a table ("ESTE MES", "HASTA AHORA") says which one it is.
+    Only the day-number row used to be read, and its first table was taken as
+    THIS MONTH: in 'Julio 26 ', whose THIS MONTH headers are in the letter row,
+    that was the SO FAR table.  Tables with no title keep the old rule: in
+    column order, THIS MONTH first."""
     ws = sheet.ws
-    row = sheet.day_row
-    found = []
-    for c in range(sheet.col_of(sheet.n_days) + 1, ws.max_column + 1):
-        v = ws.cell(row=row, column=c).value
-        if isinstance(v, str) and v.strip():
-            k = HEADER_ALIASES.get(v.strip().upper().replace(" ", ""))
-            if k:
-                found.append((c, k))
-    groups, current = [], []
-    seen = set()
-    for c, k in found:
-        if k in seen:
-            groups.append(current)
-            current, seen = [], set()
-        current.append((c, k))
-        seen.add(k)
-    if current:
-        groups.append(current)
-    month = dict((k, c) for c, k in groups[0]) if groups else {}
-    running = dict((k, c) for c, k in groups[1]) if len(groups) > 1 else {}
-    return month, running
+    groups = []
+    for row in (sheet.day_row - 1, sheet.day_row):
+        if row < 1:
+            continue
+        current, seen = [], set()
+        for c in range(sheet.col_of(sheet.n_days) + 1, ws.max_column + 1):
+            v = ws.cell(row=row, column=c).value
+            k = (HEADER_ALIASES.get(v.strip().upper().replace(" ", ""))
+                 if isinstance(v, str) else None)
+            if not k:
+                continue
+            if k in seen:
+                groups.append((row, current))
+                current, seen = [], set()
+            current.append((c, k))
+            seen.add(k)
+        if current:
+            groups.append((row, current))
+    # a TOTAL on its own (a title, say) is not a table
+    groups = sorted((g for g in groups if any(k != "TOTAL" for _, k in g[1])),
+                    key=lambda g: g[1][0][0])
+    role, untitled = {}, []
+    for row, g in groups:
+        title = None
+        for r in range(max(1, row - 2), row):
+            for c in range(g[0][0], g[-1][0] + 1):
+                v = ws.cell(row=r, column=c).value
+                if not isinstance(v, str):
+                    continue
+                if _has_words(v, SO_FAR_TITLES):
+                    title = "running"
+                elif _has_words(v, MONTH_TITLES):
+                    title = "month"
+        if title:
+            role.setdefault(title, g)
+        else:
+            untitled.append(g)
+    for which in ("month", "running"):
+        if which not in role and untitled:
+            role[which] = untitled.pop(0)
+    return tuple(dict((k, c) for c, k in role.get(which, ()))
+                 for which in ("month", "running"))
 
 
 def write_rota(sheet, pr, days, hist, histT, write_summary=True):
@@ -2092,7 +2274,7 @@ def touchup_lines(pr, days):
     return L
 
 
-def report(pr, sheet, days, hist, histT):
+def report(pr, sheet, days, hist, histT, history_notes=()):
     L = []
     ap = L.append
     tot_b = dict((b, 0) for b in BLOCKS)
@@ -2145,6 +2327,8 @@ def report(pr, sheet, days, hist, histT):
 
     ap("")
     ap("SHARE BY BLOCK  (running total, including this month)")
+    for m in history_notes:
+        ap("  " + m)
     ap("  p_b target: " + "  ".join("%s=%.1f%%" % (BLOCK_NAME[b], 100 * p[b])
                                     for b in BLOCKS if tot_b[b]))
     ap("")
@@ -2506,18 +2690,20 @@ def main(argv=None):
 
     print("\n1) HISTORY")
     print("   earlier sheets: %s" % (", ".join(earlier) if earlier else "none"))
+    history_notes = []
     try:
-        hist, histT, prev_sheet, skipped = build_history(wb, earlier,
-                                                         verbose=True)
+        hist, histT, prev_sheet, skipped = build_history(
+            wb, earlier, verbose=True, notes=history_notes)
     except ValueError as e:
         print("\n   *** %s" % e)
         return 1
+    first_month = prev_sheet is None
     for name, reason in skipped:
         print("   WARNING: skipping sheet '%s', it does not look like a month "
               "(%s)" % (name, reason))
     if skipped and prev_sheet is None and earlier:
-        print("   No earlier sheet is a month: starting with no history and no "
-              "link to last month.")
+        print("   No earlier sheet is a month: no history from earlier sheets "
+              "and no link to last month.")
     prev_sheet, note = gap_link(prev_sheet, a.sheet)
     if note:
         print("   NOTE: " + "\n         ".join(textwrap.wrap(note, 68)))
@@ -2525,9 +2711,17 @@ def main(argv=None):
     print("\n2) READING SHEET '%s'" % a.sheet)
     try:
         sheet = Sheet(wb, a.sheet)
+        # With no earlier month, this is the first one, and its own SO FAR
+        # table (if it has one) says what came before it.
+        start = starting_totals(sheet) if first_month else None
     except ValueError as e:
         print("\n   *** %s" % e)
         return 1
+    if start:
+        add_history(hist, histT, start)
+        history_notes.extend(start[2])
+        for m in start[2]:
+            print("   " + m)
 
     v = opt(op, "HOLIDAYS THIS MONTH")
     if v is not None and v.strip():
@@ -2673,12 +2867,16 @@ def main(argv=None):
         print("          by hand that clash%s with the end of last month (they "
               "are listed below)." % ("es" if n_forg == 1 else ""))
     else:
-        print("   OK  5. nobody repeats within %d day%s (not even across the "
-              "month boundary)" % (pr.gap, "" if pr.gap == 1 else "s"))
+        # a sheet on its own has no last month: claiming the boundary was
+        # checked would be a lie
+        print("   OK  5. nobody repeats within %d day%s (%s)"
+              % (pr.gap, "" if pr.gap == 1 else "s",
+                 "not even across the month boundary" if prev_sheet
+                 else "there is no last month to check against"))
 
     # The touch-up summary and the tight-shifts warning already come with
     # report(), which is printed just below and also saved to the .txt.
-    text = report(pr, sheet, days, hist, histT)
+    text = report(pr, sheet, days, hist, histT, history_notes)
     print(text)
 
     if a.dry_run:

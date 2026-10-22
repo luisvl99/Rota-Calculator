@@ -90,12 +90,12 @@ the user's to edit.
 
 | File | Checks | Capability covered |
 |---|---:|---|
-| `test_reading.py` | 25 | Reading the workbook: grid, doctors, colours, holidays |
+| `test_reading.py` | 40 | Reading the workbook: grid, doctors, colours, holidays, the `Should` row, the *SO FAR* table |
 | `test_packing.py` | 14 | Fitting one doctor's days, and spotting impossible months |
 | `test_search.py` | 13 | The simulated annealing and its incremental counters |
 | `test_rules.py` | 22 | The five hard constraints and the independent auditor |
 | `test_options.py` | 24 | `Options.txt`, the command line and the whole program |
-| `test_regressions.py` | 17 | One test per bug already fixed, so it cannot come back |
+| `test_regressions.py` | 26 | One test per bug already fixed, so it cannot come back |
 | `common.py` | — | The test-sheet factory and the shared helpers |
 | `fixtures/` | — | Frozen workbooks: `touchup_agosto.xlsx` is the sample `Agosto` with 2 vetoes and 7 agreed shifts |
 | `run.py` | — | The runner |
@@ -129,7 +129,12 @@ each `1` is. If this is read wrong, nothing else matters.
   row the month comes from the sheet name — in Spanish or English — and if there
   are too many columns for that month it says so.
 - **The `Should` row**: its numbers override `Options.txt`, and the program warns
-  that they are doing so. Spelled either `Debería` or `Should`.
+  that they are doing so. Spelled either `Debería` or `Should`. An empty cell
+  leaves the day to `Options.txt`; anything but a whole number stops the run.
+- **The *SO FAR* table** of a sheet used on its own (or of a workbook's first
+  month): the history is *SO FAR* minus *THIS MONTH*, so computing the month
+  again does not count it twice. A copied sheet whose *THIS MONTH* does not
+  match the `1`s stops the run, and only the first month's table is read.
 
 ## 2. `test_packing.py` — one doctor's days
 
@@ -257,6 +262,9 @@ red, it is not a fussy test complaining: it is that bug again.
 | `test_letters_that_contradict_the_month_are_refused` | A sheet copied from last month with the letters unchanged was believed: every weekend on the wrong days |
 | `test_the_total_row_is_filled_whatever_its_exact_label` | The per-day totals were only written under an exact `TOTAL GUARDIA` / `TOTAL SHIFTS`, and over any `=SUM()` formulas there |
 | `test_the_last_day_can_be_made_a_pre_holiday_from_options_txt` | The last day before a 1-January-style holiday could only be made a pre-holiday by editing the code |
+| `test_a_day_that_asks_for_four_gets_four` | The `Should` row was squeezed into 2–3: a day that asked for 4 got 3 without a word, and `verify.py` passed it |
+| `test_the_screen_and_the_report_say_so` | With a 4 in the `Should` row, `OK 2` still said 2–3 every day and the report only counted days of 2 and of 3 |
+| `test_a_this_month_table_in_the_letter_row_is_found` | Only the day-number row was searched for table headers: `Julio 26`'s *HASTA AHORA* was taken as *THIS MONTH*, and computing that month would have overwritten it |
 
 ---
 

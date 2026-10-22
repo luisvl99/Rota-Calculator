@@ -143,7 +143,7 @@ in September, October and whatever comes next.
 | Monthly quota | The column left of the names |
 | Days of the week | The letter row `L M X J V S D` above the numbers, checked against the real date when the sheet name gives the month and year. If the row does not exist (as in Junio), it works them out from the real date |
 | Doctors | Rows downwards until the first whose label **begins with the word** `TOTAL`, `DEBERÍA`, `SUMA`, `SUGERENCIAS`, `SHOULD`, `SUM` or `SUGGESTIONS` (tolerates 3 blank rows) |
-| Block columns | Reads the headers. The first group is *THIS MONTH*, the second *SO FAR* |
+| Block columns | Reads the headers, in the day-number row or the letter row above it. A title over a table says which is which (`ESTE MES` / `THIS MONTH`, `HASTA AHORA` / `SO FAR`); untitled tables go in column order, *THIS MONTH* first |
 
 The label is compared by its first words, not as a whole: with equality, a row
 labelled `TOTAL GUARDIAS MES` did not close the list and slipped in as one more
@@ -245,6 +245,68 @@ formulas in `Julio 26` are crossed over: `AH25` adds up row 26, `AP25` adds
 `AH29` instead of `AH25`, and rows 25 to 29 are all wrongly chained.
 Recomputing avoids that, and it also makes the month-to-month chaining work by
 itself.
+
+#### A sheet on its own: the *SO FAR* table as the starting point
+
+Not everybody keeps every month in one workbook. A sheet used **on its own**
+can still carry the history: fill in its *SO FAR* (`HASTA AHORA`) table with
+what each person had done before this month, one column per block, and the
+program starts from those numbers.
+
+It is read from **the first month of the workbook only**. For a sheet on its
+own, that is the month being computed. In a workbook it is the leftmost month,
+and its table brings in what happened before the workbook began; every month
+after it adds its `1`s as usual. The tables of the later months stay output
+only, as before (in `Julio 26` they are formulas pointing at `Junio 26`).
+`Provisional.xlsx` starts at `Junio 26`, which has no *SO FAR* table, so
+nothing changes for it.
+
+*SO FAR* **includes the month it sits in**: the program writes it that way, and
+so do the formulas of the real workbook. So what counts as the history is
+**SO FAR minus THIS MONTH**, person by person and block by block:
+
+- **First run.** *THIS MONTH* is still empty, so the history is *SO FAR* as you
+  typed it.
+- **Any later run** (a touch-up, another `VARIANT`). The program wrote both
+  tables together, so their difference is still the history before the month,
+  and this month is not counted twice. A `1` moved by hand to another day does
+  not change that.
+- **A copied sheet.** A sheet copied from last month brings last month's
+  *THIS MONTH* along. When a person's *THIS MONTH* total does not match the
+  `1`s in their row, the program **stops** rather than guessing: it could be a
+  copy, or `1`s changed by hand after a run, and the two need opposite
+  readings. The message lists each person with both numbers and *SO FAR minus
+  THIS MONTH*. If it is a copy, empty *THIS MONTH*. If you changed `1`s by
+  hand, put that last number in *SO FAR* and empty *THIS MONTH*.
+
+The rules for the cells:
+
+- **Whole numbers or empty.** A formula, text, a fraction or a negative number
+  stops the program with the cell named. Formulas cannot be read because the
+  workbook is opened without Excel's calculated values; type the numbers in.
+- A person whose *SO FAR* row is empty has **no history**, like a newcomer, and
+  the usual warning says so.
+- A *SO FAR* table needs a *THIS MONTH* table with the same columns next to it.
+  Without one the program stops: every recomputation would add the month again.
+- Missing block columns count as 0. `Julio 26`'s `HASTA AHORA` has no
+  pre-holiday or holiday columns; then `TOTAL` still gives each person's total,
+  and a line on screen says so. With every block column there, `TOTAL` must be
+  their sum.
+
+On screen, under *2) READING SHEET* (or *1) HISTORY* for an earlier first
+month), and at the top of the report's share table:
+
+```
+history before 'Agosto': its SO FAR table minus THIS MONTH, 27 people with 176 shifts
+```
+
+That line, for the sample `Agosto` taken out of the workbook on its own, gives
+exactly the history that walking `Junio 26` and `Julio 26` gives for the same
+27 people.
+
+A sheet on its own has **no last month**, so the 3-day gap cannot be checked
+across the boundary; `OK 5` says so instead of claiming it. Whoever worked the
+last days of last month needs those days coloured at the start of this one.
 
 Earlier sheets that are **not a month** (cover pages, templates, yearly
 summaries) are skipped with a warning instead of blowing up. The previous month
@@ -684,6 +746,12 @@ section `1. CONFIGURATION`:
 The history chains itself: it takes every sheet before the one asked for,
 skipping the ones that are not a month. The *SO FAR* columns for PRE-HOLIDAYS and
 HOLIDAYS are already in the Agosto sheet and fill themselves in.
+
+**With one sheet per file instead**, copy last month's sheet into the new file
+and, besides the steps above, **empty the THIS MONTH table**. Its *SO FAR* then
+holds each person's totals up to last month, which is exactly the history the
+new month starts from (see *A sheet on its own* in section 2). If you forget,
+the program stops and tells you.
 
 And to put your mind at rest, the independent auditor on whatever came out:
 

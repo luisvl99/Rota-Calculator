@@ -29,6 +29,13 @@ On the sheet for the month in question:
     one with the letters  S D L M X J V.
     The day before is taken as a pre-holiday automatically.
 
+  * The earlier months, so that the weekends and the rest are shared out
+    fairly over the year: keep them as sheets to the LEFT of this one, in
+    order, and the program reads them by itself.
+    If this month's sheet is on its own (no earlier sheets), type in its
+    HASTA AHORA table what each person has done up to now, and leave the
+    ESTE MES table EMPTY.  Whole numbers only, no formulas.
+
 Save the workbook and CLOSE IT.  If it stays open, the program cannot write.
 
 
@@ -184,6 +191,15 @@ The program always explains the reason.  The three usual ones:
            (a 4 means 4), and the days left empty follow Options.txt.  If you
            made the month by copying another sheet, that row came along for
            free: if you do not want it, delete it.
+
+  "the THIS MONTH (ESTE MES) table does not match the 1s in the grid"
+        -> The sheet is on its own and its HASTA AHORA table gives the
+           history, but ESTE MES does not agree with the 1s in the sheet.
+           Usually the sheet was copied from last month and ESTE MES still has
+           last month's numbers: empty the ESTE MES table and run it again.
+           If instead you changed 1s by hand after the program filled the
+           month, put in HASTA AHORA the last number the message gives for
+           each person, and empty ESTE MES.
 
   "cell G31 of the 'Should' row (day 5) holds '3 o 4'"
         -> That row only takes whole numbers, one per day, or nothing.  Write

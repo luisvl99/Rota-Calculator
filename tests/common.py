@@ -111,10 +111,42 @@ def book(sheet="Junio 26", n_days=30, doctors=12, quota=6, col1=COL_DAY_1,
     return wb
 
 
+HEADERS = ("L-M-X", "J", "V", "S-D", "PREFESTIVOS", "FESTIVOS", "TOTAL")
+
+
+def tables(wb, sheet="Junio 26", so_far=None, this_month=None, n_days=30,
+           headers=HEADERS, titles=("ESTE MES", "HASTA AHORA")):
+    """Adds the THIS MONTH and SO FAR tables to the right of the days, laid out
+    like the sample 'Agosto': headers in the day-number row, titles above them.
+
+    `so_far` and `this_month` are {doctor index: [numbers in the order of
+    `headers`]}.  A title of None leaves that table untitled, and False leaves
+    the table out.  Returns the first column of each table."""
+    ws = wb[sheet]
+    first_month = col(n_days) + 2
+    first_so_far = first_month + len(headers) + 1
+    for first, title, values in ((first_month, titles[0], this_month),
+                                 (first_so_far, titles[1], so_far)):
+        if title is False:
+            continue
+        if title:
+            ws.cell(row=LETTER_ROW, column=first + 1).value = title
+        for k, h in enumerate(headers):
+            ws.cell(row=DAY_ROW, column=first + k).value = h
+        for i, numbers in (values or {}).items():
+            for k, x in enumerate(numbers):
+                ws.cell(row=row(i), column=first + k).value = x
+    return first_month, first_so_far
+
+
 def problem(wb, sheet="Junio 26", earlier=(), **kw):
-    """(Sheet, Problem) already built, with the history of the sheets given."""
+    """(Sheet, Problem) already built, with the history of the sheets given.
+    Like main(): with no earlier month, the sheet's own SO FAR table counts."""
     hist, histT, prev, _ = R.build_history(wb, list(earlier))
     h = R.Sheet(wb, sheet)
+    start = R.starting_totals(h) if prev is None else None
+    if start:
+        R.add_history(hist, histT, start)
     return h, R.Problem(h, prev, hist, histT, **kw)
 
 
