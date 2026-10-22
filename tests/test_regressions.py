@@ -162,12 +162,15 @@ class OddCellReadings(unittest.TestCase):
         self.assertIsNone(h.quota[h.rows[0]])
 
     def test_nor_is_a_true_in_the_should_row(self):
+        """It used to be skipped without a word; now it is refused, since there
+        is no telling how many doctors it means."""
         wb = book()
         ws = wb["Junio 26"]
         ws.cell(row=row(12), column=common.COL_DAY_1 - 1).value = "Debería"
         ws.cell(row=row(12), column=col(1)).value = True
         ws.cell(row=row(12), column=col(2)).value = 2
-        self.assertEqual(R.Sheet(wb, "Junio 26").should_row_values(), {2: 2})
+        with self.assertRaisesRegex(ValueError, "holds 'True'"):
+            R.Sheet(wb, "Junio 26").should_row_values()
 
     def test_a_negative_quota_is_explained(self):
         """Before: it ended up as "I cannot fit in the shifts of X", which does
@@ -214,7 +217,7 @@ class NamesThatLookLikeLabels(unittest.TestCase):
         audited = V.read_rows(ws, common.DAY_ROW, common.COL_DAY_1)
         self.assertEqual([name for _, name in audited], names)
         self.assertEqual(
-            V.read_should(ws, common.DAY_ROW, common.COL_DAY_1, 30), {})
+            V.read_should(ws, common.DAY_ROW, common.COL_DAY_1, 30), ({}, []))
 
 
 class SheetsThatAreReadWrong(unittest.TestCase):
@@ -405,6 +408,61 @@ class WhatTheMessagesSay(unittest.TestCase):
         text = R.report(pr, h, common.solve(pr), hist, histT)
         for n in names[:2]:
             self.assertRegex(text, r"\n%s +6 " % n)
+
+
+class TheShouldRowIsTakenAsWritten(unittest.TestCase):
+    """Before: the numbers of the 'Should' row were squeezed into 2-3, so a day
+    that asked for 4 got 3 without a word, and verify.py squeezed them the same
+    way and gave that day the all clear.  'Junio 26' in the sample workbook
+    asks for 4 on its first five days."""
+
+    @staticmethod
+    def _book():
+        wb = book()
+        ws = wb["Junio 26"]
+        ws.cell(row=row(12), column=common.COL_DAY_1 - 1).value = "Debería"
+        ws.cell(row=row(12), column=col(1)).value = 4
+        return wb
+
+    def test_a_day_that_asks_for_four_gets_four(self):
+        wb = self._book()
+        h, pr = common.problem(wb)
+        self.assertEqual((pr.dmin[1], pr.dmax[1]), (4, 4))
+        self.assertTrue(any("asks for 4 on day 1, outside the usual 2 to 3"
+                            in m for m in pr.warnings), pr.warnings)
+        days = common.solve(pr)          # R.verify does not call it a failure
+        self.assertEqual(sum(1 for s in days if 1 in s), 4)
+
+        R.write_rota(h, pr, days, {}, {}, write_summary=False)
+        with common.saved(wb) as path:
+            code, text = common.audit(path)
+        self.assertEqual(code, 0, text)
+        self.assertIn("1 days with 4", text)
+        self.assertIn("ALL CORRECT: colours, the 'Should' row, 2-3 doctors/day "
+                      "on the other days", text)
+
+        # and verify.py does not let a 3 through on that day any more
+        first = next(i for i in range(pr.M) if 1 in days[i])
+        wb["Junio 26"].cell(row=row(first), column=col(1)).value = None
+        with common.saved(wb) as path:
+            code, text = common.audit(path)
+        self.assertEqual(code, 1)
+        self.assertIn("SHOULD: day 1 has 3 doctors and the 'Should' row asks "
+                      "for 4", text)
+        self.assertNotIn("COVERAGE: day 1", text)
+
+    def test_the_screen_and_the_report_say_so(self):
+        with common.saved(self._book()) as path, common.settings_restored(), \
+                common.quiet() as out:
+            code = R.main(["--options", path + ".none.txt", "--excel", path,
+                           "--sheet", "Junio 26", "--dry-run",
+                           "--iter", "20000", "--restarts", "1"])
+        text = out.getvalue()
+        self.assertEqual(code, 0, text[-2000:])
+        self.assertIn("OK  2. between 2 and 3 doctors each day, except on day "
+                      "1: what the 'Should' row asks for", text)
+        self.assertRegex(text, r"days with 4 doctors: 1;  with 3: \d+;  "
+                               r"with 2: \d+")
 
 
 if __name__ == "__main__":

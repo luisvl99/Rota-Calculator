@@ -177,17 +177,30 @@ def read_rows(ws, row, col1):
 
 
 def read_should(ws, row, col1, n):
-    """{day: n_doctors} from the 'Should' row, if the sheet has one."""
+    """({day: n_doctors}, [(day, cell, value)]) from the 'Should' row.
+
+    The second list holds the cells that are neither empty nor a whole number
+    ("3 o 4", a formula, 2.5): there is no telling what they ask for.  Both are
+    empty if the sheet has no such row."""
     for r in range(row + 1, (ws.max_row or 0) + 1):
         v = ws.cell(row=r, column=col1 - 1).value
         if isinstance(v, str) and first_word(v) in SHOULD_LABELS:
-            out = {}
+            out, odd = {}, []
             for d in range(1, n + 1):
-                x = ws.cell(row=r, column=col1 + d - 1).value
-                if isinstance(x, (int, float)) and not isinstance(x, bool):
+                c = ws.cell(row=r, column=col1 + d - 1)
+                x = c.value
+                if isinstance(x, str) and x.strip().isdecimal():
+                    x = int(x.strip())
+                if x is None or (isinstance(x, str) and not x.strip()):
+                    continue
+                if isinstance(x, bool) or not isinstance(x, (int, float)) \
+                        or (isinstance(x, float) and not x.is_integer()) \
+                        or x < 0:
+                    odd.append((d, c.coordinate, x))
+                else:
                     out[d] = int(x)
-            return out
-    return {}
+            return out, odd
+    return {}, []
 
 
 def shifts_of(ws, row, col1, n):
@@ -331,30 +344,32 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
                             "coloured" % (name, d))
 
     # ---- 2. coverage -------------------------------------------------------
+    # If the sheet has a "Should" row it overrides the coverage from
+    # Options.txt, so the days it fills in are demanded exactly that number,
+    # and only that number: it may well ask for 4 when the usual maximum is 3.
+    # It used to be clamped to [min, max] here, which passed a day that asked
+    # for 4 and got 3.
+    should, odd_should = read_should(ws, row, col1, n)
     load = {}
     for d in range(1, n + 1):
         load[d] = sum(1 for _, name in rows if d in assigned[name])
-        if not (minimum <= load[d] <= maximum):
+        if d not in should and not (minimum <= load[d] <= maximum):
             failures.append("COVERAGE: day %d has %d doctors (there have to be "
                             "between %d and %d)" % (d, load[d], minimum, maximum))
 
     # ---- 2b. the "Should" row ----------------------------------------------
-    # If the sheet has that row it overrides the coverage from Options.txt, so
-    # it is demanded here too.  It is clamped to [min, max]: asking for 4 when
-    # the maximum is 3 is unreachable and it makes no sense to call it a failure.
-    should = read_should(ws, row, col1, n)
     if should:
-        notes.append("the sheet has a 'Should' row: I am also checking that "
-                     "each day has exactly what it asks for (%d days)"
+        notes.append("the sheet has a 'Should' row: on the %d days it fills in "
+                     "I am checking exactly what it asks for instead"
                      % len(should))
         for d in sorted(should):
-            wanted = max(minimum, min(maximum, should[d]))
-            if load[d] != wanted:
+            if load[d] != should[d]:
                 failures.append("SHOULD: day %d has %d doctors and the 'Should' "
-                                "row asks for %d%s"
-                                % (d, load[d], wanted,
-                                   " (clamped from %d)" % should[d]
-                                   if wanted != should[d] else ""))
+                                "row asks for %d" % (d, load[d], should[d]))
+    for d, cell, x in odd_should:
+        failures.append("SHOULD: cell %s of the 'Should' row (day %d) holds "
+                        "'%s', which is not a whole number of doctors"
+                        % (cell, d, x))
 
     # ---- 3. quota ----------------------------------------------------------
     for _, name in rows:
@@ -434,9 +449,10 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
         print("  smallest gap    : %d day(s) between two shifts of the same "
               "person" % smallest)
     print("  shifts assigned : %d" % total)
-    print("  doctors per day : %d days with %d, %d days with %d"
-          % (sum(1 for d in load if load[d] == maximum), maximum,
-             sum(1 for d in load if load[d] == minimum), minimum))
+    sizes = sorted(set(load.values()) | {minimum, maximum}, reverse=True)
+    print("  doctors per day : " + ", ".join(
+        "%d days with %d" % (sum(1 for d in load if load[d] == k), k)
+        for k in sizes))
     print("  on a green cell : %d of %d green cells"
           % (sum(len(assigned[nm] & green[nm]) for _, nm in rows),
              sum(len(green[nm]) for _, nm in rows)))
@@ -463,9 +479,12 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
                   % (path, target_sheet))
         return 1
 
-    print("\n  ALL CORRECT: colours, %d-%d doctors/day%s, quotas and a gap of "
-          "%d day(s)." % (minimum, maximum, ", 'Should' row" if should else "",
-                          gap))
+    coverage = "%d-%d doctors/day" % (minimum, maximum)
+    if should:
+        coverage = "the 'Should' row" + (", %s on the other days" % coverage
+                                         if len(should) < n else "")
+    print("\n  ALL CORRECT: colours, %s, quotas and a gap of %d day(s)."
+          % (coverage, gap))
     return 0
 
 
@@ -482,9 +501,10 @@ if __name__ == "__main__":
                     help="gap demanded between shifts (3 by default); if the "
                          "generator relaxed it, put that number here")
     ap.add_argument("--min", dest="minimum", type=int, default=2,
-                    help="minimum doctors per day (2)")
+                    help="minimum doctors per day (2); the days in the "
+                         "sheet's 'Should' row get exactly what it says")
     ap.add_argument("--max", dest="maximum", type=int, default=3,
-                    help="maximum doctors per day (3)")
+                    help="maximum doctors per day (3); same exception")
     a = ap.parse_args()
     try:
         sys.exit(main(a.excel, a.sheet, minimum=a.minimum, maximum=a.maximum,

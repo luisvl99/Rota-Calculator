@@ -89,9 +89,14 @@ DOCTORS ON WEEKDAYS = AUTOMATIC
 # here.
 #
 # If the month's sheet has, below the doctors, a row called "Should" (or the
-# Spanish "Debería", like the one in Junio), its numbers pin how many doctors go
-# on EACH day, one by one, and they beat the two options above.  That is fine
-# for fine-tuning a single day.
+# Spanish "Debería", like the one in Junio), each number in it is EXACTLY how
+# many doctors go on that day.  It beats the two options above, and the usual
+# 2 to 3 a day as well: a 4 means 4.  A day left EMPTY in that row follows the
+# two options above, as if the row were not there.  That is fine for
+# fine-tuning a few days.
+#
+# Write whole numbers only.  Anything else in that row ("3 o 4", a formula)
+# stops the program, and it tells you which cell to fix.
 #
 # The problem is that you cannot see it at a glance: if you made the month by
 # duplicating another sheet, that row comes along for free and then the rota

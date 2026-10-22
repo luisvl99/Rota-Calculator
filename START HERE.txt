@@ -180,9 +180,15 @@ The program always explains the reason.  The three usual ones:
   "The sheet has a 'Should' row..."
         -> Not an error either.  It is telling you that the sheet has a row
            pinning how many doctors go on each day, and that this row
-           OVERRIDES whatever you put in Options.txt.  If you made the month
-           by copying another sheet, that row came along for free: if you do
-           not want it, delete it.
+           OVERRIDES whatever you put in Options.txt.  Each number is exact
+           (a 4 means 4), and the days left empty follow Options.txt.  If you
+           made the month by copying another sheet, that row came along for
+           free: if you do not want it, delete it.
+
+  "cell G31 of the 'Should' row (day 5) holds '3 o 4'"
+        -> That row only takes whole numbers, one per day, or nothing.  Write
+           the number of doctors for that day, or empty the cell.  A formula
+           gets the same message: type the number itself instead.
 
 If anything else comes up, take a photo of the window and send it to whoever
 maintains the program.
@@ -216,7 +222,8 @@ Before writing anything it checks these five rules, one by one.  If any of them
 failed it would save nothing:
 
   1. Nobody has a shift on a day they had coloured (the greens are fine).
-  2. Every day has between 2 and 3 doctors.
+  2. Every day has between 2 and 3 doctors, or exactly the number written in
+     the sheet's "Debería" row for that day.
   3. Everybody does exactly the shifts they are due.
   4. The hand-written 1s are still where they were.
   5. Nobody repeats within 3 days.  That counts the end of the previous month

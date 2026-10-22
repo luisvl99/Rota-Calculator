@@ -161,7 +161,8 @@ is read as history, so the fairness accounting chains across the year by itself.
 Checked one by one on the finished rota. If any fails, nothing is written:
 
 1. No shift on a cell the person coloured (green ones are fine).
-2. Between 2 and 3 doctors every day.
+2. Between 2 and 3 doctors every day, or exactly the number in the sheet's
+   "Debería" / "Should" row for the days it fills in.
 3. Everyone does exactly the number of shifts they owe.
 4. Hand-written `1`s stay where they are.
 5. Nobody repeats within 3 days, **counting the end of the previous month**.

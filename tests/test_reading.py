@@ -12,7 +12,7 @@ import unittest
 from openpyxl.styles import Font, PatternFill
 
 import common
-from common import R, book, row, col, RED, YELLOW
+from common import R, V, book, row, col, RED, YELLOW
 
 
 class LocatingTheGrid(unittest.TestCase):
@@ -213,6 +213,59 @@ class TheShouldRow(unittest.TestCase):
         for d in range(1, 31):
             ws.cell(row=row(12), column=col(d)).value = 2
         self.assertEqual(len(R.Sheet(wb, "Junio 26").should_row_values()), 30)
+
+    @staticmethod
+    def _with_should(values):
+        """book() plus a 'Debería' row holding {day: value} (row 16)."""
+        wb = book()
+        ws = wb["Junio 26"]
+        ws.cell(row=row(12), column=common.COL_DAY_1 - 1).value = "Debería"
+        for d, v in values.items():
+            ws.cell(row=row(12), column=col(d)).value = v
+        return wb
+
+    def test_its_empty_cells_leave_the_day_to_the_options(self):
+        _, pr = common.problem(self._with_should({3: 3}))
+        self.assertEqual((pr.dmin[3], pr.dmax[3]), (3, 3))   # Wednesday, pinned
+        self.assertEqual((pr.dmin[4], pr.dmax[4]), (2, 3))   # Thursday, free
+        self.assertEqual((pr.dmin[6], pr.dmax[6]), (3, 3))   # Saturday, options
+        self.assertEqual(pr.should, {3: 3})
+
+    def test_a_number_typed_as_text_counts(self):
+        wb = self._with_should({1: " 3 ", 2: 4.0})
+        self.assertEqual(R.Sheet(wb, "Junio 26").should_row_values(),
+                         {1: 3, 2: 4})
+        self.assertEqual(V.read_should(wb["Junio 26"], common.DAY_ROW,
+                                       common.COL_DAY_1, 30), ({1: 3, 2: 4}, []))
+
+    def test_anything_else_stops_it(self):
+        """Text, a formula, a fraction or a negative number used to be skipped
+        without a word, and that day fell back to Options.txt."""
+        for value in ("3 o 4", "=C15", 2.5, -1, True):
+            with self.subTest(value=value):
+                wb = self._with_should({1: value, 2: 3})
+                with self.assertRaisesRegex(ValueError, r"cell C16 .*day 1"):
+                    R.Sheet(wb, "Junio 26").should_row_values()
+                self.assertEqual(
+                    V.read_should(wb["Junio 26"], common.DAY_ROW,
+                                  common.COL_DAY_1, 30),
+                    ({2: 3}, [(1, "C16", value)]))
+
+    def test_more_doctors_than_the_sheet_has_stops_it(self):
+        wb = self._with_should({1: 13})
+        with self.assertRaisesRegex(ValueError, "only has 12"):
+            R.Sheet(wb, "Junio 26").should_row_values()
+
+    def test_the_program_explains_a_bad_cell_instead_of_crashing(self):
+        wb = self._with_should({1: "3 o 4"})
+        with common.saved(wb) as path, common.settings_restored(), \
+                common.quiet() as out:
+            code = R.main(["--options", path + ".none.txt", "--excel", path,
+                           "--sheet", "Junio 26", "--dry-run"])
+        text = out.getvalue()
+        self.assertEqual(code, 1, text[-2000:])
+        self.assertIn("cell C16 of the 'Should' row (day 1) holds '3 o 4'",
+                      text)
 
 
 # --- small helpers to build theme and indexed colours ------------------------

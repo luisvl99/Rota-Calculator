@@ -11,7 +11,7 @@ the hard constraints and optimising the soft ones.
 HARD CONSTRAINTS
   1. Colours: any filled cell (except the greens) = CANNOT work.
   2. Every day of the month must have between MIN_PER_DAY and MAX_PER_DAY
-     doctors.
+     doctors, or exactly the number the sheet's "Should" row gives that day.
   3. Every doctor does exactly the number of shifts in the quota column.
   4. "1"s already written by hand are respected and never moved.
   5. A minimum gap of 3 days between shifts of the same doctor (a 1 on the 7th
@@ -99,7 +99,9 @@ COVERAGE_BY_BLOCK = {
     "HOL": 3,
 }
 
-# If the sheet has a "Should" row, its numbers override the above.
+# If the sheet has a "Should" row, each number in it is exactly how many doctors
+# work that day: it overrides the above and MIN/MAX_PER_DAY too.  The days it
+# leaves empty follow the above.
 USE_SHOULD_ROW = True
 
 # --- Soft objective weights -------------------------------------------------
@@ -826,15 +828,43 @@ class Sheet:
         return out
 
     def should_row_values(self):
-        """Reads the 'Should' row if the sheet has one: {day: n_doctors}."""
+        """Reads the 'Should' row if the sheet has one: {day: n_doctors}.
+
+        An empty cell leaves that day to Options.txt.  Anything else that is
+        not a whole number is an error: "3 o 4", a formula or a 2.5 used to be
+        skipped without a word, and that day quietly fell back to Options.txt.
+        A number typed as text ("3") is fine."""
         r = self._find_row("deberia") or self._find_row("should")
         if r is None:
             return {}
         out = {}
         for d in range(1, self.n_days + 1):
-            x = self.ws.cell(row=r, column=self.col_of(d)).value
-            if isinstance(x, (int, float)) and not isinstance(x, bool):
-                out[d] = int(x)
+            c = self.ws.cell(row=r, column=self.col_of(d))
+            x = c.value
+            if isinstance(x, str):
+                x = x.strip()
+                if re.fullmatch(r"\d+", x):
+                    x = int(x)
+            if x is None or x == "":
+                continue
+            where = ("In sheet '%s', cell %s of the 'Should' row (day %d)"
+                     % (self.name, c.coordinate, d))
+            if isinstance(x, str) and x.startswith("="):
+                raise ValueError(
+                    "%s holds a formula, %s.  I cannot work formulas out: type "
+                    "the number of doctors for that day instead, or leave the "
+                    "cell empty." % (where, x))
+            if (not isinstance(x, (int, float)) or isinstance(x, bool)
+                    or not float(x).is_integer() or x < 0):
+                raise ValueError(
+                    "%s holds '%s'.  Write how many doctors work that day as a "
+                    "whole number, or leave the cell empty so that Options.txt "
+                    "decides." % (where, x))
+            if x > len(self.rows):
+                raise ValueError(
+                    "%s asks for %d doctors, but the sheet only has %d."
+                    % (where, x, len(self.rows)))
+            out[d] = int(x)
         return out
 
     def palette_summary(self):
@@ -1122,13 +1152,17 @@ class Problem:
         # if the sheet was made by duplicating another month, it comes along
         # unnoticed and then the program complained about a coverage the user
         # had not asked for.  So when it is there, make it visible.
+        #
+        # Its numbers are taken exactly as written, even outside MIN_PER_DAY
+        # and MAX_PER_DAY: Junio asks for 4 on its first five days.  They used
+        # to be squeezed into that range, so a 4 became a 3 without a word.
+        self.should = should
         self.uses_should_row = bool(should)
         if should:
-            used = sorted(d for d in range(1, self.N + 1) if d in should)
+            used = sorted(should)
             against = [d for d in used
                        if COVERAGE_BY_BLOCK.get(self.day_block[d]) is not None
-                       and max(MIN_PER_DAY, min(MAX_PER_DAY, int(should[d])))
-                       != COVERAGE_BY_BLOCK[self.day_block[d]]]
+                       and should[d] != COVERAGE_BY_BLOCK[self.day_block[d]]]
             self.warnings.append(
                 "the sheet has a 'Should' row and its numbers OVERRIDE "
                 "Options.txt: it pins the coverage of %d day(s)." % len(used))
@@ -1139,8 +1173,23 @@ class Problem:
                     "If that row is a copy from another month, delete it."
                     % ("on day %d" % against[0] if len(against) == 1
                        else "on days " + ", ".join(str(x) for x in against)))
+            outside = defaultdict(list)
+            for d in used:
+                if not MIN_PER_DAY <= should[d] <= MAX_PER_DAY:
+                    outside[should[d]].append(str(d))
+            if outside:
+                self.warnings.append(
+                    "the 'Should' row asks for %s, outside the usual %d to %d "
+                    "doctors a day.  I am following it exactly."
+                    % ("; ".join("%d on day%s %s" % (n, "s" if len(ds) > 1
+                                                       else "", ", ".join(ds))
+                                 for n, ds in sorted(outside.items())),
+                       MIN_PER_DAY, MAX_PER_DAY))
         for d in range(1, self.N + 1):
-            target = should.get(d, COVERAGE_BY_BLOCK.get(self.day_block[d]))
+            if d in should:
+                self.dmin[d] = self.dmax[d] = should[d]
+                continue
+            target = COVERAGE_BY_BLOCK.get(self.day_block[d])
             if target is None:
                 self.dmin[d], self.dmax[d] = MIN_PER_DAY, MAX_PER_DAY
             else:
@@ -1960,7 +2009,9 @@ def verify(pr, days):
                            % (n, d, pr.gap))
     for d in range(1, pr.N + 1):                                        # hard 2
         c = sum(1 for i in range(pr.M) if d in days[i])
-        if not (MIN_PER_DAY <= c <= MAX_PER_DAY):
+        # a day in the 'Should' row answers to that row only, which may ask
+        # for more than MAX_PER_DAY or fewer than MIN_PER_DAY
+        if d not in pr.should and not (MIN_PER_DAY <= c <= MAX_PER_DAY):
             bad.append("[coverage] day %d has %d doctors" % (d, c))
         elif not (pr.dmin[d] <= c <= pr.dmax[d]):
             bad.append("[pinned coverage] day %d has %d doctors and %d were "
@@ -2139,10 +2190,13 @@ def report(pr, sheet, days, hist, histT):
                             for d in month_days))
     ap("  n doc " + "".join("%3d" % load[d] for d in month_days))
     tot = sum(len(days[i]) for i in range(pr.M))
-    ap("  total %d shifts;  days with %d doctors: %d;  with %d: %d" %
-       (tot,
-        MAX_PER_DAY, sum(1 for d in month_days if load[d] == MAX_PER_DAY),
-        MIN_PER_DAY, sum(1 for d in month_days if load[d] == MIN_PER_DAY)))
+    # every size that occurs, not only MAX and MIN: the 'Should' row can ask
+    # for a 4, and those days were missing from the count
+    sizes = sorted(set(load.values()) | {MIN_PER_DAY, MAX_PER_DAY}, reverse=True)
+    ap("  total %d shifts;  days with " % tot + ";  with ".join(
+        "%d%s: %d" % (n, " doctors" if k == 0 else "",
+                      sum(1 for d in month_days if load[d] == n))
+        for k, n in enumerate(sizes)))
     nv = sum(len(days[i] & pr.green[i]) for i in range(pr.M))
     tv = sum(len(pr.green[i]) for i in range(pr.M))
     ap("  green preferences met: %d shifts on green out of %d shifts in total "
@@ -2495,7 +2549,11 @@ def main(argv=None):
     print("   colours found:")
     print(sheet.palette_summary())
 
-    pr = Problem(sheet, prev_sheet, hist, histT, keep_ones=a.keep_ones)
+    try:
+        pr = Problem(sheet, prev_sheet, hist, histT, keep_ones=a.keep_ones)
+    except ValueError as e:         # a bad cell in the 'Should' row
+        print("\n   *** %s" % e)
+        return 1
     for name, d, val in sheet.odd_reds:
         print("   WARNING: %s has red text on day %d but the cell says '%s', "
               "not a 1: I am not taking it as a veto." % (name, d, val))
@@ -2589,8 +2647,12 @@ def main(argv=None):
             print("   - " + f)
         return 1
     print("   OK  1. colours respected")
-    print("   OK  2. between %d and %d doctors each day"
-          % (MIN_PER_DAY, MAX_PER_DAY))
+    odd = [str(d) for d in sorted(pr.should)
+           if not MIN_PER_DAY <= pr.should[d] <= MAX_PER_DAY]
+    print("   OK  2. between %d and %d doctors each day%s"
+          % (MIN_PER_DAY, MAX_PER_DAY,
+             ", except on day%s %s: what the 'Should' row asks for"
+             % ("s" if len(odd) > 1 else "", ", ".join(odd)) if odd else ""))
     print("   OK  3. everybody does the shifts they are due")
     nag = sum(len(p) for p in pr.agreed)
     if a.keep_ones and not pr.touchup:

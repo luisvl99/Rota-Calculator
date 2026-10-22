@@ -279,7 +279,8 @@ They are guaranteed by construction and then **checked again one by one** on the
 result. If any of them failed, nothing is written.
 
 1. **Colours** — no shift on a coloured cell (greens are fine).
-2. **Coverage** — between 2 and 3 doctors every day.
+2. **Coverage** — between 2 and 3 doctors every day, or exactly the number the
+   sheet's `Should` row gives that day (see section 5).
 3. **Quota** — every doctor does exactly the number in their column.
 4. **Hand-written ones** — respected. If a `1` sits on a coloured cell, the `1`
    wins and a warning comes out. The ones marked with **green text** are agreed
@@ -575,6 +576,20 @@ sit at 2.
 **A finer alternative:** if a `Should` row is added to the sheet (like the one in
 Junio), its numbers override everything else and you control it day by day.
 
+- **A number is exact.** It is how many doctors work that day, even outside
+  `MIN_PER_DAY`–`MAX_PER_DAY`: Junio asks for 4 on its first five days, and 4 is
+  what they get. A warning lists the days that are outside the usual range, so
+  a typo does not go unnoticed. It used to be clamped into the range, so a 4
+  became a 3 without a word, and `verify.py` clamped it the same way.
+- **An empty cell leaves the day alone.** That day follows `Options.txt`, as if
+  the row were not there. Julio fills in only some days, and that works.
+- **Anything else stops the program.** Text such as `3 o 4`, a formula, a
+  fraction, a negative number or `TRUE` gives an error naming the cell. A number
+  typed as text (`'3`) is accepted. These cells used to be skipped without a
+  word, and the day quietly fell back to `Options.txt`. Formulas are refused
+  because the workbook is read without Excel's calculated values.
+- A number larger than the number of doctors in the sheet is refused as well.
+
 That precedence is useful but **invisible**, and it was a real trap: a sheet made
 by duplicating Junio or Julio inherits the row without anybody noticing, and then
 the program announced `weekends and holidays: 3 doctors` on screen, used
@@ -586,9 +601,9 @@ coverage the user had not asked for. Now, when the row exists:
 - and if the month has no solution, the diagnosis points at the row instead of at
   the options file.
 
-`verify.py` checks it independently too: if the sheet has one, it demands that
-every day has exactly what it asks for (clamped to `[MIN_PER_DAY, MAX_PER_DAY]`,
-because asking for 4 when the maximum is 3 is unreachable).
+`verify.py` checks it independently too: if the sheet has one, every day it
+fills in must have exactly that number, and only the other days are held to
+`--min`/`--max`. A cell that is not a whole number is reported as a failure.
 
 ---
 
