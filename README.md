@@ -64,9 +64,10 @@ behind. Made by `rota.py` with October before it, November pays them back:
 The 3-day gap crosses months too: a shift on October 30 rules out November 1.
 
 **Only have this month's sheet?** Fill in its *SO FAR* (`HASTA AHORA`) table
-with what each person has done up to now, next to an empty *THIS MONTH* (`ESTE
-MES`) table, and the program starts from those numbers. Running the month again
-does not count it twice. See [The history](DOCUMENTATION.md#the-history).
+with what each person has done up to now, and the program starts from those
+numbers. A *THIS MONTH* (`ESTE MES`) table next to it is optional; if there is
+one, leave it empty. Running the month again does not count it twice. See
+[The history](DOCUMENTATION.md#the-history).
 
 ### Four examples to read next
 

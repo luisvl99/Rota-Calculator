@@ -33,8 +33,8 @@ On the sheet for the month in question:
     fairly over the year: keep them as sheets to the LEFT of this one, in
     order, and the program reads them by itself.
     If this month's sheet is on its own (no earlier sheets), type in its
-    HASTA AHORA table what each person has done up to now, and leave the
-    ESTE MES table EMPTY.  Whole numbers only, no formulas.
+    HASTA AHORA table what each person has done up to now.  If it also has
+    an ESTE MES table, leave that one EMPTY.  Whole numbers only, no formulas.
 
 Save the workbook and CLOSE IT.  If it stays open, the program cannot write.
 

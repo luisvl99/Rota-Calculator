@@ -286,12 +286,18 @@ The rules for the cells:
   workbook is opened without Excel's calculated values; type the numbers in.
 - A person whose *SO FAR* row is empty has **no history**, like a newcomer, and
   the usual warning says so.
-- A *SO FAR* table needs a *THIS MONTH* table with the same columns next to it.
-  Without one the program stops: every recomputation would add the month again.
+- **No *THIS MONTH* table at all** is fine: *SO FAR* is then the totals
+  before the month, and the program **leaves it as it is** in the rota it
+  writes. Adding the month with no *THIS MONTH* to take it off again would
+  count it twice on the next run. The totals with the month are in the
+  report, under *SHARE BY BLOCK*. A *THIS MONTH* table short of some of
+  *SO FAR*'s columns stops the program.
 - Missing block columns count as 0. `Julio 26`'s `HASTA AHORA` has no
   pre-holiday or holiday columns; then `TOTAL` still gives each person's total,
-  and a line on screen says so. With every block column there, `TOTAL` must be
-  their sum.
+  and a line on screen says so. Even with every block column there, `TOTAL`
+  may be **bigger** than their sum: the shifts no column shows count only in
+  the person's total, and a line on screen says how many people have them. A
+  `TOTAL` **smaller** than the blocks stops the program.
 
 On screen, under *2) READING SHEET* (or *1) HISTORY* for an earlier first
 month), and at the top of the report's share table:
@@ -751,7 +757,9 @@ HOLIDAYS are already in the Agosto sheet and fill themselves in.
 and, besides the steps above, **empty the THIS MONTH table**. Its *SO FAR* then
 holds each person's totals up to last month, which is exactly the history the
 new month starts from (see *A sheet on its own* in section 2). If you forget,
-the program stops and tells you.
+the program stops and tells you. A sheet with no THIS MONTH table kept its
+*SO FAR* as it was, without last month: type in it the totals from last
+month's report instead.
 
 And to put your mind at rest, the independent auditor on whatever came out:
 

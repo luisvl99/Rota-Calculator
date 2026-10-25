@@ -10,6 +10,7 @@ the day numbers are, what colour each cell is and what colour the text of each
 import re
 import unittest
 
+import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 import common
@@ -327,11 +328,38 @@ class TheSoFarTable(unittest.TestCase):
                       "minus THIS MONTH: 12)", str(e.exception))
         self.assertIn("empty the THIS MONTH table", str(e.exception))
 
-    def test_without_a_this_month_table_it_stops(self):
+    def test_without_a_this_month_table_it_is_the_totals_before(self):
+        """A SO FAR table on its own used to stop the program.  It is the
+        totals before the month, the 1s written by hand are not taken off it,
+        and it is left as it is, so computing the month again reads the same
+        numbers."""
+        wb = book(ones=[(0, 1), (0, 8)])
+        _, so_far_col = common.tables(wb, so_far={0: self.BEFORE},
+                                      titles=(False, "HASTA AHORA"))
+        hist, histT, _, _ = R.build_history(wb, [])
+        h = R.Sheet(wb, "Junio 26")
+        start = R.starting_totals(h)
+        self.assertIn("no THIS MONTH table, so SO FAR is the totals before "
+                      "'Junio 26'", start[2][1])
+        R.add_history(hist, histT, start)
+        pr = R.Problem(h, None, hist, histT)
+        self.assertEqual(pr.hist[0], self.BEFORE[:6])
+        self.assertEqual(self._hist(pr)[1], 12)
+        R.write_rota(h, pr, common.solve(pr), hist, histT, so_far_read=True)
+        ws = wb["Junio 26"]
+        self.assertEqual([ws.cell(row=row(0), column=so_far_col + k).value
+                          for k in range(7)], self.BEFORE)
+        again = R.starting_totals(R.Sheet(wb, "Junio 26"))
+        self.assertEqual(again[:2], start[:2])
+
+    def test_a_this_month_table_short_of_columns_stops_it(self):
         wb = book()
         common.tables(wb, so_far={0: self.BEFORE},
                       titles=(False, "HASTA AHORA"))
-        with self.assertRaisesRegex(ValueError, "need a THIS MONTH"):
+        common.tables(wb, this_month={}, titles=("ESTE MES", False),
+                      headers=("L-M-X", "J", "V", "S-D", "TOTAL"))
+        with self.assertRaisesRegex(ValueError, "is missing Pre-holiday, "
+                                                "Holiday.  Add those columns"):
             common.problem(wb)
 
     def test_anything_but_whole_numbers_stops_it(self):
@@ -345,11 +373,24 @@ class TheSoFarTable(unittest.TestCase):
                                     r"M-T-W\) %s" % re.escape(says)):
                     common.problem(wb)
 
-    def test_a_total_that_does_not_add_up_stops_it(self):
+    def test_a_total_smaller_than_the_blocks_stops_it(self):
         wb = book()
-        common.tables(wb, so_far={0: self.BEFORE[:6] + [13]})
-        with self.assertRaisesRegex(ValueError, "does not add up"):
+        common.tables(wb, so_far={0: self.BEFORE[:6] + [11]})
+        with self.assertRaisesRegex(ValueError, "does not add up: before this "
+                                    "month the blocks come to 12 shifts, more "
+                                    "than its TOTAL of 11"):
             common.problem(wb)
+
+    def test_a_total_bigger_than_the_blocks_is_kept(self):
+        """With every block column there, a TOTAL bigger than the blocks
+        stopped the program.  It can hold shifts no column shows, and a real
+        HASTA AHORA does, by 1 or 2 for most people."""
+        wb = book()
+        common.tables(wb, so_far={0: self.BEFORE[:6] + [14]})
+        hist, total, notes = R.starting_totals(R.Sheet(wb, "Junio 26"))
+        self.assertEqual((hist["Doctor 01"]["MTW"], total["Doctor 01"]), (5, 14))
+        self.assertIn("for 1 person the TOTAL is bigger than the blocks",
+                      notes[1])
 
     def test_missing_block_columns_count_as_zero(self):
         """The sample 'Julio 26 ' has no PRE or HOL columns in HASTA AHORA."""
@@ -390,6 +431,25 @@ class TheSoFarTable(unittest.TestCase):
                                r"shifts")
         self.assertIn("OK  5. nobody repeats within 3 days (there is no last "
                       "month to check against)", text)
+
+    def test_the_program_runs_with_only_a_so_far_table(self):
+        wb = book()
+        _, so_far_col = common.tables(wb, so_far={0: self.BEFORE},
+                                      titles=(False, "HASTA AHORA"))
+        with common.saved(wb) as path, common.settings_restored(), \
+                common.quiet() as out:
+            code = R.main(["--options", path + ".none.txt", "--excel", path,
+                           "--sheet", "Junio 26",
+                           "--iter", "20000", "--restarts", "1"])
+            ws = openpyxl.load_workbook(
+                R.output_name(path, "Junio 26"))["Junio 26"]
+        text = out.getvalue()
+        self.assertEqual(code, 0, text[-2000:])
+        self.assertIn("SO FAR left as it was, with the totals before this "
+                      "month", text)
+        self.assertNotIn("WARNING: the SO FAR table is missing", text)
+        self.assertEqual([ws.cell(row=row(0), column=so_far_col + k).value
+                          for k in range(7)], self.BEFORE)
 
 
 # --- small helpers to build theme and indexed colours ------------------------

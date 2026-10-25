@@ -904,6 +904,11 @@ def starting_totals(sheet):
     in the grid means a sheet copied from last month, or 1s changed by hand
     after a run.  There is no telling which, so it stops and asks.
 
+    A SO FAR table with no THIS MONTH table is the totals before the month.
+    It used to stop the program, though a sheet that only has SO FAR is the
+    simplest one to fill in.  write_rota leaves that table as it is: adding
+    the month to it with nowhere to say so would count it twice next time.
+
     Returns (hist, total, notes): {name: {block: n}}, {name: n} and lines for
     the screen.  None if the sheet has no SO FAR table.  A person whose SO FAR
     row is empty has no history, like a newcomer."""
@@ -916,12 +921,13 @@ def starting_totals(sheet):
         return BLOCK_NAME.get(k, k)
 
     missing = [label(k) for k in running_col if k not in month_col]
-    if missing:
+    if month_col and missing:
         raise ValueError(
-            "Sheet '%s' has a %s table, and to read it I need a %s table "
-            "with the same columns next to it; it is missing %s.  Without it, "
-            "each time the month is computed again it would be counted twice."
-            % (sheet.name, so_name, tm_name, ", ".join(missing)))
+            "Sheet '%s' has a %s table, and the %s table next to it is missing "
+            "%s.  Add those columns to it, or take the %s table out: %s on its "
+            "own is read as the totals before this month."
+            % (sheet.name, so_name, tm_name, ", ".join(missing), tm_name,
+               so_name))
     ws = sheet.ws
     asg = sheet.assignments()
     hist, total, odd = {}, {}, []
@@ -941,7 +947,7 @@ def starting_totals(sheet):
             continue
         before = {}
         for k in running_col:
-            before[k] = (so[k] or 0) - (tm[k] or 0)
+            before[k] = (so[k] or 0) - (tm.get(k) or 0)
             if before[k] < 0:
                 raise ValueError(
                     "In sheet '%s', %s has %d %s shifts in %s but %d in %s.  "
@@ -951,12 +957,12 @@ def starting_totals(sheet):
         blocks = dict((b, before.get(b, 0)) for b in BLOCKS)
         t = before["TOTAL"] if so.get("TOTAL") is not None \
             else sum(blocks.values())
-        # without every block column, TOTAL may hold shifts no column shows
-        if (t != sum(blocks.values()) if all(b in running_col for b in BLOCKS)
-                else t < sum(blocks.values())):
+        # TOTAL may hold shifts no column shows, even with every block column
+        # there (a real HASTA AHORA does), but never fewer than they do
+        if t < sum(blocks.values()):
             raise ValueError(
                 "In sheet '%s', the %s row of %s does not add up: before this "
-                "month the blocks come to %d shifts and the TOTAL to %d."
+                "month the blocks come to %d shifts, more than its TOTAL of %d."
                 % (sheet.name, so_name, who, sum(blocks.values()), t))
         if any(v is not None for v in tm.values()):
             subtracted = True
@@ -982,6 +988,9 @@ def starting_totals(sheet):
              % (sheet.name, " minus THIS MONTH" if subtracted else "",
                 len(total), "person" if len(total) == 1 else "people",
                 sum(total.values()))]
+    if not month_col:
+        notes.append("there is no THIS MONTH table, so SO FAR is the totals "
+                     "before '%s'" % sheet.name)
     lacking = [BLOCK_NAME[b] for b in BLOCKS if b not in running_col]
     if total and lacking:
         notes.append("the SO FAR table has no %s column%s: before '%s' those "
@@ -991,6 +1000,12 @@ def starting_totals(sheet):
                                        ", and their shifts only in each "
                                        "person's total"
                                        if "TOTAL" in running_col else ""))
+    else:
+        extra = sum(1 for w in total if total[w] > sum(hist[w].values()))
+        if extra:
+            notes.append("for %d %s the TOTAL is bigger than the blocks: the "
+                         "shifts no column shows count only in the total"
+                         % (extra, "person" if extra == 1 else "people"))
     return hist, total, notes
 
 
@@ -2093,7 +2108,11 @@ def locate_columns(sheet):
                  for which in ("month", "running"))
 
 
-def write_rota(sheet, pr, days, hist, histT, write_summary=True):
+def write_rota(sheet, pr, days, hist, histT, write_summary=True,
+               so_far_read=False):
+    """Writes the 1s, the two tables and the TOTAL row into `sheet`.  Returns
+    the (month, running) columns it filled.  `so_far_read` says the sheet's
+    SO FAR table was read as its history (starting_totals)."""
     from copy import copy
     ws = sheet.ws
     # --- the ones ----------------------------------------------------------
@@ -2122,6 +2141,10 @@ def write_rota(sheet, pr, days, hist, histT, write_summary=True):
         return {}, {}
 
     month_col, running_col = locate_columns(sheet)
+    if so_far_read and not month_col:
+        # it is the totals before this month, and with no THIS MONTH table
+        # to take the month off again, the next run would count it twice
+        running_col = {}
     for i, r in enumerate(pr.rows):
         who = pr.names[i]
         cm = dict((b, 0) for b in BLOCKS)
@@ -2906,10 +2929,14 @@ def main(argv=None):
             return 1
 
     _, running_col = write_rota(sheet, pr, days, hist, histT,
-                                write_summary=not a.no_summary)
+                                write_summary=not a.no_summary,
+                                so_far_read=start is not None)
     if not a.no_summary:
         missing = [b for b in BLOCKS if b not in running_col]
-        if missing:
+        if start is not None and not running_col:
+            print("   SO FAR left as it was, with the totals before this "
+                  "month; the report has them with this month")
+        elif missing:
             print("   WARNING: the SO FAR table is missing the %s columns.  Add "
                   "the header and they will fill themselves in next time."
                   % " and ".join(BLOCK_NAME[b] for b in missing))

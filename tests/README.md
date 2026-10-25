@@ -90,7 +90,7 @@ the user's to edit.
 
 | File | Checks | Capability covered |
 |---|---:|---|
-| `test_reading.py` | 40 | Reading the workbook: grid, doctors, colours, holidays, the `Should` row, the *SO FAR* table |
+| `test_reading.py` | 43 | Reading the workbook: grid, doctors, colours, holidays, the `Should` row, the *SO FAR* table |
 | `test_packing.py` | 14 | Fitting one doctor's days, and spotting impossible months |
 | `test_search.py` | 13 | The simulated annealing and its incremental counters |
 | `test_rules.py` | 22 | The five hard constraints and the independent auditor |
@@ -133,8 +133,10 @@ each `1` is. If this is read wrong, nothing else matters.
   leaves the day to `Options.txt`; anything but a whole number stops the run.
 - **The *SO FAR* table** of a sheet used on its own (or of a workbook's first
   month): the history is *SO FAR* minus *THIS MONTH*, so computing the month
-  again does not count it twice. A copied sheet whose *THIS MONTH* does not
-  match the `1`s stops the run, and only the first month's table is read.
+  again does not count it twice. Without a *THIS MONTH* table, *SO FAR* is the
+  totals before the month and is left as it is. A copied sheet whose
+  *THIS MONTH* does not match the `1`s stops the run, and only the first
+  month's table is read.
 
 ## 2. `test_packing.py` — one doctor's days
 
