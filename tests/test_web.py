@@ -3,12 +3,15 @@
 """
 The web page's side: web/bridge.py turns the page's plain data into a month
 rota.py can read, and rota.py's answers into words for somebody who has no
-workbook.  The page itself (HTML and JavaScript) is not covered here.
+workbook.  Of the page itself (HTML and JavaScript) only this is covered here:
+that its fixed text is in Spanish too.
 """
+import ast
 import base64
 import calendar
 import collections
 import datetime
+import html.parser
 import io
 import json
 import os
@@ -51,7 +54,13 @@ class Bridge(unittest.TestCase):
         R.ITERATIONS, R.RESTARTS = 40000, 2
 
     def ask(self, what, m, *more):
-        return json.loads(getattr(bridge, what)(json.dumps(m), *more))
+        out = json.loads(getattr(bridge, what)(json.dumps(m), *more))
+        # whatever it says, in any test, has to come in Spanish too
+        for kind in ("problems", "notes", "broken", "close"):
+            for text in out.get(kind, ()):
+                self.assertIn(text, out["es"])
+                self.assertNotEqual(text, out["es"][text])
+        return out
 
     def assert_obeys(self, m, out):
         """The rules, counted here again from the page's own data."""
@@ -384,8 +393,8 @@ class EarlierMonths(Bridge):
 
 
 class Files(Bridge):
-    def save(self, *months):
-        out = self.ask("save_file", list(months))
+    def save(self, *months, spanish=False):
+        out = self.ask("save_file", {"months": months, "spanish": spanish})
         self.assertNotIn("problems", out)
         return base64.b64decode(out["file"])
 
@@ -394,9 +403,9 @@ class Files(Bridge):
             f = io.BytesIO()
             data.save(f)
             data = f.getvalue()
-        return json.loads(bridge.open_file(
-            json.dumps({"name": name, "data": base64.b64encode(data).decode()}),
-            datetime.date(2026, 12, 15)))
+        return self.ask(
+            "open_file", {"name": name, "data": base64.b64encode(data).decode()},
+            datetime.date(2026, 12, 15))
 
     def two_months(self):
         done = {"MTW": 2, "THU": 0, "FRI": 1, "SS": 4, "PRE": 0, "HOL": 1,
@@ -415,9 +424,10 @@ class Files(Bridge):
 
     def test_what_is_saved_comes_back_the_same(self):
         months = list(self.two_months())
-        out = self.open(self.save(*months))
-        self.assertEqual((out["problems"], out["notes"]), ([], []))
-        self.assertEqual(out["months"], months)
+        for spanish in (False, True):
+            out = self.open(self.save(*months, spanish=spanish))
+            self.assertEqual((out["problems"], out["notes"]), ([], []))
+            self.assertEqual(out["months"], months)
         # Excel must not work a name out as a formula
         wb = openpyxl.load_workbook(io.BytesIO(self.save(*months)))
         self.assertEqual(wb["October 2026"]["B4"].data_type, "s")
@@ -442,22 +452,27 @@ class Files(Bridge):
         for p, days in zip(m["people"], self.ask("make", m)["days"]):
             p["days"] = days
         m["made"] = True
-        wb = openpyxl.load_workbook(io.BytesIO(self.save(m)))
-        with common.saved(wb) as path:
-            code, text = common.audit(path, "November 2026")
-            self.assertEqual(code, 0, text)
-            with common.quiet() as screen:
-                code = R.main(["--excel", path, "--sheet", "November 2026",
-                               "--options", "none.txt", "--from-scratch",
-                               "--free-weekends", "--dry-run", "--iter", "40000"])
-            self.assertEqual(code, 0, screen.getvalue())
+        for sheet in ("November 2026", "Noviembre 2026"):
+            wb = openpyxl.load_workbook(io.BytesIO(
+                self.save(m, spanish=sheet.startswith("Novi"))))
+            with common.saved(wb) as path:
+                code, text = common.audit(path, sheet)
+                self.assertEqual(code, 0, text)
+                with common.quiet() as screen:
+                    code = R.main(["--excel", path, "--sheet", sheet,
+                                   "--options", "none.txt", "--from-scratch",
+                                   "--free-weekends", "--dry-run", "--iter",
+                                   "40000"])
+                self.assertEqual(code, 0, screen.getvalue())
 
     def test_names_that_would_be_lost_on_opening_are_not_saved(self):
-        out = self.ask("save_file", [month([person("Ana", 1), person("ANA", 2)]),
-                                     month([person("", 1)], month=12)])
+        out = self.ask("save_file", {"spanish": False, "months": [
+            month([person("Ana", 1), person("ANA", 2)]),
+            month([person("", 1)], month=12)]})
         self.assertIn("November 2026: Two people are called ANA", out["problems"][0])
         self.assertIn("December 2026: Person 1 has no name", out["problems"][1])
-        self.assertIn("nobody", self.ask("save_file", [month([])])["problems"][0])
+        self.assertIn("nobody", self.ask("save_file", {
+            "spanish": False, "months": [month([])]})["problems"][0])
 
     def test_a_departments_workbook_with_its_old_months(self):
         with open(common.TOUCHUP_BOOK, "rb") as f:
@@ -525,6 +540,74 @@ class Files(Bridge):
         self.assertIn("couldn't be opened",
                       self.open(b"not a workbook", "x.xlsx")["problems"][0])
         self.assertIn("no month", self.open(openpyxl.Workbook())["problems"][0])
+
+
+class InSpanish(Bridge):
+    def test_the_words_and_the_numbers(self):
+        out = self.ask("check", month([person("Ana", 5, off=range(3, 31)),
+                                       person("Ben", 1, must=[4, 5])]))
+        said = [out["es"][t] for t in out["problems"]]
+        self.assertIn("Ana necesita 5 turnos, pero el máximo posible es 1 (días "
+                      "disponibles: 1, 2)", said)
+        self.assertIn("Ben tiene turnos fijos los días 4 y 5, y tiene que haber "
+                      "al menos 2 días libres entre turnos.", said)
+        self.assertIn("Ben tiene 2 turnos fijos, pero solo le tocan 1 turno.",
+                      said)
+        twice = [month([person("Ana", 1, days=[1]), person("Ana", 1, days=[5])],
+                       **OCTOBER)]
+        out = self.ask("check", month([person("Ana", 30)], earlier=twice))
+        self.assertIn("Octubre de 2026: Hay dos personas que se llaman Ana. "
+                      "Añade una inicial para distinguirlas.",
+                      out["es"].values())
+
+    def test_every_message_of_rota_py_has_its_translation(self):
+        """One changed or added there would come out in English."""
+        with open(os.path.join(common.ROOT, "rota.py"), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        # where the messages the page can show are written
+        wanted = {"check", "verify", "tight_pairs", "starting_totals",
+                  "_count_in", "_read_doctors", "_check_letters"}
+        there = set()
+        for f in ast.walk(tree):
+            if isinstance(f, ast.FunctionDef):
+                there |= {(f.name in wanted, " ".join(line.split()).lstrip("- "))
+                          for x in ast.walk(f) if isinstance(x, ast.BinOp)
+                          and isinstance(x.op, ast.Mod)
+                          and isinstance(x.left, ast.Constant)
+                          for line in str(x.left.value).split("\n")}
+        mine = set(bridge.IN_SPANISH)
+        self.assertEqual(mine - {text for _, text in there}, set())
+        # notes for the .bat's screen, which the page does not show
+        screen = ("history before", "there is no THIS MONTH", "the SO FAR table "
+                  "has no", "for %d %s the TOTAL")
+        self.assertEqual({text for shown, text in there
+                          if shown and text != "%s"
+                          and not text.startswith(screen)} - mine, set())
+
+    def test_the_fixed_text_of_the_page(self):
+        with open(os.path.join(common.ROOT, "web", "index.html"),
+                  encoding="utf-8") as f:
+            page = f.read()
+        spanish = json.loads(re.search(r"const ES = (\{.*?\n\});", page,
+                                       re.S).group(1))
+        texts = set()
+
+        class Reader(html.parser.HTMLParser):
+            tag = None
+
+            def handle_starttag(self, tag, attrs):
+                self.tag = tag
+                texts.update(v for k, v in attrs
+                             if k in ("aria-label", "title", "placeholder"))
+
+            def handle_data(self, text):
+                if self.tag not in ("style", "script"):
+                    texts.add(" ".join(text.split()))
+
+        Reader().feed(page)
+        names = {"Pyodide", "openpyxl", "Español"}
+        self.assertEqual({t for t in texts if re.search("[a-z]{2}", t)} - names,
+                         set(spanish))
 
 
 if __name__ == "__main__":

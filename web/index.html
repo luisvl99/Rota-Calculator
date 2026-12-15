@@ -135,6 +135,7 @@ progress { accent-color: var(--shift); width: 160px; }
   <h1>Rota calculator</h1>
   <button id="open" type="button">Open file</button>
   <button id="save" type="button">Save file</button>
+  <button id="lang" type="button" lang="es">Español</button>
   <input id="file" type="file" accept=".xlsx" hidden>
 </header>
 <main>
@@ -218,18 +219,110 @@ progress { accent-color: var(--shift); width: 160px; }
   <button id="cancel" type="button" hidden>Cancel</button>
   <button id="back" type="button" hidden>Previous rota</button>
   <button id="print" type="button" hidden>Print</button>
-  <button id="again" type="button" hidden>Try another</button>
-  <button id="make" type="button" class="main">Make rota</button>
+  <button id="again" type="button" hidden></button>
+  <button id="make" type="button" class="main"></button>
   </div>
 </div>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
-                "August", "September", "October", "November", "December"];
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MARK = { off: ["×", "can't work"], like: ["+", "would like to work"], must: ["1", "must work"] };
+
+// ---- English and Spanish ---------------------------------------------------
+// The text of the page above.  bridge.py sends the Spanish of what it says with
+// each answer, and it is added here.  tests/test_web.py checks nothing is
+// missing, so keep it as JSON.
+const ES = {
+  "Rota calculator": "Calculadora de turnos",
+  "Open file": "Abrir archivo",
+  "Save file": "Guardar archivo",
+  "Months": "Meses",
+  "Month and rules": "Mes y reglas",
+  "Month": "Mes",
+  "Year": "Año",
+  "Weekdays": "Entre semana, de",
+  "Weekdays: fewest people": "Entre semana: mínimo de personas",
+  "Weekdays: most people": "Entre semana: máximo de personas",
+  "to": "a",
+  "people": "personas",
+  "Weekends and holidays": "Fines de semana y festivos, de",
+  "Weekends and holidays: fewest people": "Fines de semana y festivos: mínimo de personas",
+  "Weekends and holidays: most people": "Fines de semana y festivos: máximo de personas",
+  "Between shifts": "Entre turnos",
+  "at least 2 days off": "al menos 2 días libres",
+  "at least 1 day off": "al menos 1 día libre",
+  "no rest needed": "sin descanso obligatorio",
+  "Allow less rest if there is no other way": "Permitir menos descanso si no hay otra forma",
+  "The day before a holiday counts as a holiday too": "La víspera de un festivo también cuenta como festivo",
+  "The 1st of next month is a holiday": "El día 1 del mes siguiente es festivo",
+  "Wishes count": "Las preferencias cuentan",
+  "not at all": "nada",
+  "a little": "poco",
+  "normally": "lo normal",
+  "a lot": "mucho",
+  "as much as possible": "todo lo posible",
+  "Search": "Búsqueda",
+  "quick: a few seconds": "rápida: unos segundos",
+  "normal: 10 to 30 seconds": "normal: de 10 a 30 segundos",
+  "long: a minute or two": "larga: un minuto o dos",
+  "very long: a few minutes": "muy larga: unos minutos",
+  "These two change the next rota you make, not this one.": "Estas dos opciones cambian el próximo cuadrante que hagas, no este.",
+  "What to paint on the days": "Qué pintar en los días",
+  "Can't work": "No puede",
+  "Would like to": "Le gustaría",
+  "Must work": "Turno fijo",
+  "Clear": "Borrar",
+  "Click or drag across the days to paint them. Click a day number to make it a holiday. On the keyboard, move with the arrows and press ×, +, 1 or Delete.": "Haz clic en los días, o arrastra sobre ellos, para pintarlos. Haz clic en el número de un día para marcarlo como festivo. Con el teclado, muévete con las flechas y pulsa ×, +, 1 o Supr.",
+  "People and days": "Personas y días",
+  "Add person": "Añadir persona",
+  "Show me an example": "Ver un ejemplo",
+  "Delete this month": "Eliminar este mes",
+  "How the shifts are shared": "Cómo se reparten los turnos",
+  "All the shifts so far: this month's and the ones before it. The small number is the fair share, in proportion to how many shifts each person does. In colour, a whole shift or more away from it.": "Todos los turnos hasta ahora: los de este mes y los anteriores. El número pequeño es la parte justa, en proporción a los turnos que hace cada persona. En color, si la diferencia es de un turno entero o más.",
+  "How many shifts each person had already done, so that they count towards a fair share. Leave it empty if everybody starts from zero.": "Cuántos turnos había hecho ya cada persona, para que cuenten en el reparto. Déjalo vacío si todo el mundo empieza de cero.",
+  "Forget this data": "Olvidar estos datos",
+  "Free and open source:": "Gratis y de código abierto:",
+  "how it works and where to report a problem": "cómo funciona y dónde avisar de un problema",
+  ". It runs on": ". Funciona con",
+  "and": "y",
+  "Making the rota": "Haciendo el cuadrante",
+  "Cancel": "Cancelar",
+  "Previous rota": "Cuadrante anterior",
+  "Print": "Imprimir"
+};
+let lang, MONTHS, DAYS;
+const L = (english, spanish) => lang === "es" ? spanish : english;
+const tr = english => L(english, ES[english] ?? english);
+const cap = text => text[0].toUpperCase() + text.slice(1);
+const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+const people = n => many(n, L("person", "persona"), L("people", "personas"));
+const shifts = n => many(n, L("shift", "turno"), L("shifts", "turnos"));
+
+const fixed = [];                   // [English text, how to write it in its place]
+for (const e of document.querySelectorAll("body [aria-label]"))
+  fixed.push([e.ariaLabel, t => e.ariaLabel = t]);
+for (let n, walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); n = walk.nextNode();) {
+  const text = n, english = n.data.trim().replace(/\s+/g, " ");
+  if (english in ES) fixed.push([english, t => text.data = text.data.replace(text.data.trim(), () => t)]);
+}
+function speak(to) {
+  lang = document.documentElement.lang = to;
+  for (const [english, write] of fixed) write(tr(english));
+  const name = (day, how) => cap(new Date(...day).toLocaleDateString(lang, how));
+  MONTHS = [...Array(12)].map((_, k) => name([2026, k], { month: "long" }));
+  DAYS = [...Array(7)].map((_, k) => name([2026, 1, 1 + k], { weekday: "long" }));    // 1 February 2026: a Sunday
+  $("month").replaceChildren(...MONTHS.map((m, k) => el("option", { value: k + 1 }, m)));
+  $("lang").textContent = L("Español", "English"); $("lang").lang = L("es", "en");
+}
+$("lang").onclick = () => {
+  speak(L("es", "en"));
+  try { localStorage.setItem("lang", lang); } catch {}
+  fill(); build(); where(); report(); $("news").hidden || tellNews();
+  if (!answer) checkSoon();
+};
+
+const MARK = { off: ["×", "can't work", "no puede"], like: ["+", "would like to work", "le gustaría trabajar"],
+               must: ["1", "must work", "turno fijo"] };
 
 const soon = new Date();
 soon.setDate(1); soon.setMonth(soon.getMonth() + 1);
@@ -256,8 +349,8 @@ const weekday = d => new Date(s.year, s.month - 1, d).getDay();
 const eve = d => s.eves && !s.holidays.includes(d) &&
   (s.holidays.includes(d + 1) || (s.next_holiday && d === length()));
 const rest = d => [0, 6].includes(weekday(d)) || s.holidays.includes(d) || eve(d);
-const title = m => `${MONTHS[m.month - 1]} ${m.year}`;
-const called = i => s.people[i].name.trim() || `Person ${i + 1}`;
+const title = m => L(`${MONTHS[m.month - 1]} ${m.year}`, `${MONTHS[m.month - 1].toLowerCase()} de ${m.year}`);
+const called = i => s.people[i].name.trim() || `${L("Person", "Persona")} ${i + 1}`;
 
 // ---- the grid --------------------------------------------------------------
 function el(tag, props = {}, ...children) {
@@ -275,18 +368,19 @@ function show(i, d, td = cell(i, d)) {
   td.className = ["day", rest(d) && "rest", mark, on && "on", moved && "moved"].filter(Boolean).join(" ");
   td.textContent = on ? "1" : mark ? MARK[mark][0] : "";
   td.setAttribute("aria-label", `${called(i)}, ${DAYS[weekday(d)]} ${d}` +
-    (mark ? `: ${MARK[mark][1]}` : "") + (on ? ", on shift" : "") + (moved ? on ? ", new" : ", no longer on shift" : ""));
+    (mark ? `: ${L(...MARK[mark].slice(1))}` : "") + (on ? L(", on shift", ", con turno") : "") +
+    (moved ? on ? L(", new", ", nuevo") : L(", no longer on shift", ", ya sin turno") : ""));
 }
 
 function build() {
   const n = length(), all = [...Array(n)].map((_, k) => k + 1);
-  const head = el("tr", {}, el("th", { className: "who", scope: "col" }, "Person"),
-    el("th", { className: "n", scope: "col" }, "Shifts"),
+  const head = el("tr", {}, el("th", { className: "who", scope: "col" }, L("Person", "Persona")),
+    el("th", { className: "n", scope: "col" }, L("Shifts", "Turnos")),
     ...all.map(d => {
       const holiday = s.holidays.includes(d);
       const b = el("button", { type: "button", "aria-pressed": holiday,
-        "aria-label": `${DAYS[weekday(d)]} ${d}, holiday`,
-        title: eve(d) ? "The day before a holiday" : "" },
+        "aria-label": `${DAYS[weekday(d)]} ${d}, ${L("holiday", "festivo")}`,
+        title: eve(d) ? L("The day before a holiday", "Víspera de festivo") : "" },
         el("small", {}, DAYS[weekday(d)].slice(0, 2)), String(d));
       b.onclick = () => {
         s.holidays = holiday ? s.holidays.filter(x => x !== d) : [...s.holidays, d];
@@ -296,8 +390,8 @@ function build() {
       return el("th", { className: "day" + (rest(d) ? " rest" : ""), scope: "col" }, b);
     }));
   const rows = s.people.map((p, i) => {
-    const name = el("input", { type: "text", value: p.name, placeholder: "Name",
-                               autocomplete: "off", "aria-label": `Name of person ${i + 1}` });
+    const name = el("input", { type: "text", value: p.name, placeholder: L("Name", "Nombre"),
+                               autocomplete: "off", "aria-label": `${L("Name of person", "Nombre de la persona")} ${i + 1}` });
     name.oninput = () => { p.name = name.value; changed(); };
     name.onchange = () => { all.forEach(d => show(i, d)); $("b" + i)?.replaceChildren(called(i)); };   // they say the name too
     name.onkeydown = e => {
@@ -306,12 +400,13 @@ function build() {
       else add();
     };
     const shifts = el("input", { type: "number", min: 0, max: n, value: p.shifts ?? "",
-                                 "aria-label": `Shifts for ${called(i)}` });
+                                 "aria-label": `${L("Shifts for", "Turnos de")} ${called(i)}` });
     shifts.oninput = () => { p.shifts = number(shifts); changed(); };
-    const drop = el("button", { type: "button", className: "drop", title: "Remove",
-                                "aria-label": `Remove ${called(i)}` }, "×");
+    const drop = el("button", { type: "button", className: "drop", title: L("Remove", "Quitar"),
+                                "aria-label": `${L("Remove", "Quitar")} ${called(i)}` }, "×");
     drop.onclick = () => {
-      if ((p.days || Object.keys(p.marks).length) && !confirm(`Remove ${called(i)} and their days?`)) return;
+      if ((p.days || Object.keys(p.marks).length) && 
+          !confirm(L(`Remove ${called(i)} and their days?`, `¿Quitar a ${called(i)} y sus días?`))) return;
       s.people.splice(i, 1);
       changed(); build(); $("add").focus();
     };
@@ -324,23 +419,24 @@ function build() {
         return td;
       }));
   });
-  const foot = el("tr", {}, el("th", { className: "who", scope: "row" }, "People each day"), el("td"),
+  const foot = el("tr", {}, el("th", { className: "who", scope: "row" }, L("People each day", "Personas cada día")), el("td"),
     ...all.map(d => el("td", { className: rest(d) ? "rest" : "" },
       s.made ? String(s.people.filter(p => p.days?.includes(d)).length) : "")));
   $("grid").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows),
                             el("tfoot", { hidden: !s.made }, foot));
   $("example").hidden = s.people.length > 0 || book.months.length > 1;
   $("drop").hidden = book.months.length < 2;
-  $("paper").textContent = `Rota, ${title(s)}` + (wrong() ? " (doesn't meet every rule yet)" : "");
-  document.title = s.made ? `Rota, ${title(s)}` : "Rota calculator";      // also names the PDF
+  const heading = L(`Rota, ${title(s)}`, `Cuadrante, ${title(s)}`);
+  $("paper").textContent = heading + (wrong() ? L(" (doesn't meet every rule yet)", " (aún no cumple todas las reglas)") : "");
+  document.title = s.made ? heading : tr("Rota calculator");      // also names the PDF
   buildMonths(); buildBefore(); offerButtons();
 }
 
 // Is the rota on screen one that no longer fits, or never did?
 const wrong = () => s.made && !!(answer?.broken?.length || answer?.problems.length);
 function offerButtons() {
-  $("make").textContent = s.made ? "Update rota" : "Make rota";
-  $("again").textContent = wrong() ? "Make a new one" : "Try another";
+  $("make").textContent = s.made ? L("Update rota", "Actualizar cuadrante") : L("Make rota", "Hacer cuadrante");
+  $("again").textContent = wrong() ? L("Make a new one", "Hacer uno nuevo") : L("Try another", "Probar otro");
   $("make").hidden = running || (s.made && !wrong());
   $("again").hidden = $("print").hidden = running || !s.made;
   $("back").hidden = running || !s.made || !s.people.some(p => p.was);
@@ -352,12 +448,12 @@ const after = m => m.month < 12 ? { year: m.year, month: m.month + 1 } : { year:
 function buildMonths() {
   const last = book.months[book.months.length - 1], next = after(last);
   $("months").replaceChildren(...book.months.map(m => {
-    const b = el("button", { type: "button", "aria-current": m === s }, title(m));
+    const b = el("button", { type: "button", "aria-current": m === s }, cap(title(m)));
     b.onclick = () => go(m);
     return b;
   }));
   if (!last.people.length) return;                 // nothing to carry over yet
-  const b = el("button", { type: "button" }, `Add ${title(next)}`);
+  const b = el("button", { type: "button" }, `${L("Add", "Añadir")} ${title(next)}`);
   b.onclick = () => {                              // same people and rules, clean days
     const { weekday, special, gap, relax, eves, wishes, quality } = last;
     const m = month({ ...next, weekday: [...weekday], special: [...special], gap, relax, eves, wishes, quality,
@@ -369,16 +465,17 @@ function buildMonths() {
   $("months").append(b);
 }
 
-const KINDS = { MTW: "Mon to Wed", THU: "Thursday", FRI: "Friday", SS: "Weekend",
-                PRE: "Day before a holiday", HOL: "Holiday", OTHER: "Not known which" };
+const KINDS = { MTW: ["Mon to Wed", "Lun a mié"], THU: ["Thursday", "Jueves"], FRI: ["Friday", "Viernes"],
+                SS: ["Weekend", "Fin de semana"], PRE: ["Day before a holiday", "Víspera de festivo"],
+                HOL: ["Holiday", "Festivo"], OTHER: ["Not known which", "No se sabe cuál"] };
 function buildBefore() {
   const first = s === book.months[0] && s.people.length > 0;
   $("before").hidden = !first;
   if (!first) return;
-  $("before").querySelector("summary").textContent = `Shifts done before ${title(s)}`;
+  $("before").querySelector("summary").textContent = `${L("Shifts done before", "Turnos hechos antes de")} ${title(s)}`;
   $("before").querySelector("table").replaceChildren(
-    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Person"),
-      ...Object.entries(KINDS).map(([k, label]) => el("th", { scope: "col", id: "b" + k }, label)))),
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Person", "Persona")),
+      ...Object.entries(KINDS).map(([k, label]) => el("th", { scope: "col", id: "b" + k }, L(...label))))),
     el("tbody", {}, ...s.people.map((p, i) => el("tr", {}, el("th", { scope: "row", id: "b" + i }, called(i)),
       ...Object.keys(KINDS).map(k => {
         const n = el("input", { type: "number", min: 0, value: p.before?.[k] || "",
@@ -395,15 +492,16 @@ function buildShare() {
   const wishes = p => Object.keys(p.marks).filter(d => p.marks[d] === "like").map(Number);
   const wished = s.people.some(p => wishes(p).length);
   $("share").querySelector("table").replaceChildren(
-    el("thead", {}, el("tr", {}, ...["Person", ...Object.keys(kinds).map(k => KINDS[k]), "All shifts",
-      ...(wished ? ["Wishes granted this month"] : [])].map(t => el("th", { scope: "col" }, t)))),
+    el("thead", {}, el("tr", {}, ...[L("Person", "Persona"), ...Object.keys(kinds).map(k => L(...KINDS[k])),
+      L("All shifts", "Todos"), ...(wished ? [L("Wishes granted this month", "Preferencias concedidas este mes")] : [])].map(t => el("th", { scope: "col" }, t)))),
     el("tbody", {}, ...s.people.map((p, i) => el("tr", {}, el("th", { scope: "row" }, called(i)),
       ...Object.values(kinds).map(k => {
         const [have, fair] = k[i];
-        return el("td", { className: Math.abs(have - fair) >= 1 ? "far" : "" }, `${have} `, el("small", {}, fair.toFixed(1)));
+        return el("td", { className: Math.abs(have - fair) >= 1 ? "far" : "" }, `${have} `,
+          el("small", {}, fair.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })));
       }),
       el("td", {}, String(total[i])),
-      ...(wished ? [el("td", {}, wishes(p).length ? `${wishes(p).filter(d => p.days?.includes(d)).length} of ${wishes(p).length}` : "")] : [])))));
+      ...(wished ? [el("td", {}, wishes(p).length ? `${wishes(p).filter(d => p.days?.includes(d)).length} ${L("of", "de")} ${wishes(p).length}` : "")] : [])))));
 }
 
 function go(m) {                                   // puts a month on screen
@@ -486,7 +584,6 @@ function offer() {                                 // only the choices that chan
   $("relax").parentElement.hidden = s.gap === 1;
   $("next_holiday").parentElement.hidden = !s.eves;
 }
-$("month").append(...MONTHS.map((m, k) => el("option", { value: k + 1 }, m)));
 $("rules").oninput = e => {
   const year = number($("year"));
   if (e.target.id === "month" || e.target.id === "year") {
@@ -494,11 +591,14 @@ $("rules").oninput = e => {
     const to = { year, month: +$("month").value };
     if (book.months.some(m => m !== s && title(m) === title(to))) {
       fill();
-      return news("bad", `You already have ${title(to)}.`, "Choose it above the rules, or delete one of the two.");
+      return news("bad", () => [L(`You already have ${title(to)}.`, `Ya tienes ${title(to)}.`),
+        L("Choose it above the rules, or delete one of the two.", "Elígelo encima de las reglas, o elimina uno de los dos.")]);
     }
     const shape = m => [new Date(m.year, m.month, 0).getDate(), new Date(m.year, m.month - 1, 1).getDay()].join();
     const other = shape(to) !== shape(s);          // a rota for other weekdays is no use
-    if (other && s.made && !confirm(`The rota of ${title(s)} will be removed, because the days of ${title(to)} are different. Go on?`))
+    if (other && s.made && !confirm(L(
+        `The rota of ${title(s)} will be removed, because the days of ${title(to)} are different. Go on?`,
+        `Se borrará el cuadrante de ${title(s)}, porque los días de ${title(to)} son distintos. ¿Continuar?`)))
       return fill();
     Object.assign(s, to);
     book.months.sort((a, b) => a.year - b.year || a.month - b.month);
@@ -529,7 +629,9 @@ function start() {
     if (!w) return;                                // "ready", or a cancelled question
     if (data.progress) return w.progress?.(...data.progress);
     waiting.delete(data.id);
-    data.error ? w.no(new Error(data.error)) : w.yes(data.answer);
+    if (data.error) return w.no(new Error(data.error));
+    Object.assign(ES, data.answer.es);
+    w.yes(data.answer);
   };
 }
 function stop(why) {
@@ -563,11 +665,13 @@ function say(kind, ...lines) {
   $("say").className = kind;
   $("say").replaceChildren(...lines.map(t => el("p", {}, t)));
 }
-function news(kind, ...lines) {                     // stays until it is read
+let tellNews;
+function news(kind, lines) {                        // stays until it is read
   const ok = el("button", { type: "button" }, "OK");
   ok.onclick = () => { $("news").hidden = true; toBar(); };
   $("news").className = kind;
-  $("news").replaceChildren(...lines.map(t => el("p", {}, t)), ok);
+  tellNews = () => $("news").replaceChildren(...lines().map(t => el("p", {}, t)), ok);
+  tellNews();
   $("news").hidden = false;
   $("news").scrollIntoView({ block: "nearest" });
 }
@@ -577,37 +681,52 @@ const toBar = () => ($("make").hidden ? $("again") : $("make")).focus();
 const moves = () => s.people.flatMap((p, i) => {
   const out = (p.was ?? []).filter(d => !p.days?.includes(d)), into = (p.days ?? []).filter(d => !p.was?.includes(d));
   if (!out.length && !into.length) return [];
-  return `${called(i)}: ` + (out.length === 1 && into.length === 1 ? `from day ${out} to day ${into}`
-    : [out.length && `no longer on day ${out.join(", ")}`, into.length && `now on day ${into.join(", ")}`].filter(Boolean).join("; "));
+  const los = l => `${l.length > 1 ? "los días" : "el día"} ${l.join(", ")}`;
+  return `${called(i)}: ` + (out.length === 1 && into.length === 1 ? L(`from day ${out} to day ${into}`, `del día ${out} al día ${into}`)
+    : [out.length && L(`no longer on day ${out.join(", ")}`, `ya no trabaja ${los(out)}`),
+       into.length && L(`now on day ${into.join(", ")}`, `ahora trabaja ${los(into)}`)].filter(Boolean).join("; "));
 });
 
 function report() { offerButtons(); buildShare(); tell(); }
 function tell() {
-  const few = (list, n = 4) => list.length <= n ? list
-    : [...list.slice(0, n), `And ${list.length - n} more like these.`];
-  if (!s.people.length) return say("", "Add the people who share the shifts, or look at the example.");
-  if (answer?.broken?.length) return say("bad", "This rota doesn't meet what you ask for now:", ...few(answer.broken),
-    ...(answer.problems.length ? ["No other rota can either:", ...few(answer.problems)]
-                               : ["Update rota moves as few shifts as it can. Make a new one starts again."]));
+  const few = (list, n = 4) => list.length <= n ? list.map(tr)
+    : [...list.slice(0, n).map(tr), L(`And ${list.length - n} more like these.`, `Y ${list.length - n} más como estas.`)];
+  if (!s.people.length) return say("", L("Add the people who share the shifts, or look at the example.",
+    "Añade a las personas que se reparten los turnos, o mira el ejemplo."));
+  if (answer?.broken?.length) return say("bad", L("This rota doesn't meet what you ask for now:", "Este cuadrante no cumple lo que pides ahora:"),
+    ...few(answer.broken),
+    ...(answer.problems.length ? [L("No other rota can either:", "Ningún otro puede cumplirlo:"), ...few(answer.problems)]
+      : [L("Update rota moves as few shifts as it can. Make a new one starts again.",
+           "«Actualizar cuadrante» mueve los menos turnos posibles. «Hacer uno nuevo» empieza de cero.")]));
   if (answer?.problems.length) return say("bad", ...few(answer.problems));
   if (answer?.broken) {
     const moved = s.updated ? moves() : [];
     return say(answer.close.length ? "warn" : "",
-      `The rota is ready and meets every rule${answer.close.length ? " but one" : ""}: ${answer.total} shifts for ${s.people.length} people.`,
-      ...(answer.close.length ? ["These shifts are closer together than you asked:", ...few(answer.close, 6)] : []),
-      ...(moved.length ? [`Compared with the previous rota, ${moved.length} of ${s.people.length} people change:`, ...moved] : []));
+      L(`The rota is ready and meets every rule${answer.close.length ? " but one" : ""}: ${shifts(answer.total)} for ${people(s.people.length)}.`,
+        `El cuadrante está listo y cumple todas las reglas${answer.close.length ? " menos una" : ""}: ${shifts(answer.total)} para ${people(s.people.length)}.`),
+      ...(answer.close.length ? [L("These shifts are closer together than you asked:", "Estos turnos están más juntos de lo que pediste:"), ...few(answer.close, 6)] : []),
+      ...(moved.length ? [L(`Compared with the previous rota, ${moved.length} of ${people(s.people.length)} change:`,
+        `Cambios respecto al cuadrante anterior, en ${moved.length} de ${people(s.people.length)}:`), ...moved] : []));
   }
   const past = book.months.slice(0, book.at).filter(m => m.made).map(title);
-  if (answer) say("", `${s.people.length} people, ${answer.total} shifts to share out. ` +
-    (answer.low === answer.high ? "That is exactly what the month needs." : `Between ${answer.low} and ${answer.high} fit this month.`),
-    ...(past.length ? [`Counting the shifts from ${past.join(", ")} for a fair share.`] : []), ...answer.notes);
+  if (!answer) return say("", L("Getting the calculator ready…", "Preparando la calculadora…"));
+  say("", L(`${people(s.people.length)}, ${shifts(answer.total)} to share out. `, `${people(s.people.length)}, ${shifts(answer.total)} por repartir. `) +
+    (answer.low === answer.high ? L("That is exactly what the month needs.", "Es justo lo que necesita el mes.")
+      : L(`Between ${answer.low} and ${answer.high} fit this month.`, `En este mes caben entre ${answer.low} y ${answer.high}.`)),
+    ...(past.length ? [L(`Counting the shifts from ${past.join(", ")} for a fair share.`,
+      `Para un reparto justo se cuentan los turnos de ${past.join(", ")}.`)] : []), ...answer.notes.map(tr));
 }
 function trouble(e) {
   console.error(e);
-  say("bad", e.loading ? "The calculator couldn't load." : "The calculator stopped because of an unexpected error.",
-    location.protocol === "file:" ? "This page doesn't work when opened as a file. Open it from a web address."
-    : e.loading ? "Check the internet connection and try again. What you entered is still here."
-    : `What you entered is still here. If it happens again, report this: ${e.message.trim().split("\n").pop()}`);
+  const what = e.message.trim().split("\n").pop();
+  say("bad", e.loading ? L("The calculator couldn't load.", "No se ha podido cargar la calculadora.")
+    : L("The calculator stopped because of an unexpected error.", "La calculadora se ha parado por un error inesperado."),
+    location.protocol === "file:" ? L("This page doesn't work when opened as a file. Open it from a web address.",
+      "Esta página no funciona abierta como archivo. Ábrela desde una dirección web.")
+    : e.loading ? L("Check the internet connection and try again. What you entered is still here.",
+      "Comprueba la conexión a internet e inténtalo otra vez. Lo que has escrito sigue aquí.")
+    : L(`What you entered is still here. If it happens again, report this: ${what}`,
+      `Lo que has escrito sigue aquí. Si vuelve a pasar, avisa con este texto: ${what}`));
 }
 
 // Checks while typing: one question at a time, always about the latest state.
@@ -621,7 +740,7 @@ async function check() {
   if (running) return;
   if (checking) return checkSoon();
   checking = true;
-  if (!answer && s.people.length) say("", "Getting the calculator ready…");
+  if (!answer) tell();
   const about = s;
   try {
     const a = await ask("check", question());
@@ -636,7 +755,7 @@ async function work(doing, what, data, progress) {
   if (running) return;
   const from = document.activeElement;
   const lock = on => {
-    running = $("editor").inert = $("open").disabled = $("save").disabled = on;
+    running = $("editor").inert = $("open").disabled = $("save").disabled = $("lang").disabled = on;
     offerButtons();
   };
   lock(true);
@@ -646,19 +765,20 @@ async function work(doing, what, data, progress) {
   $("cancel").focus();
   let out;
   try { out = await ask(what, data, progress); tell(); }
-  catch (e) { e === "cancelled" ? tell() : trouble(e); }
+  catch (e) { e === "cancelled" ? (tell(), checkSoon()) : trouble(e); }
   lock(false);
   from.focus();
   return out;
 }
 
 async function make(update) {
-  const doing = update ? "Updating the rota…" : "Making the rota…";
+  const doing = update ? L("Updating the rota…", "Actualizando el cuadrante…") : L("Making the rota…", "Haciendo el cuadrante…");
   // the first one always comes out the same; after that, a different one
   const seed = s.made && !update ? Math.floor(Math.random() * 1e9) : undefined;
   const out = await work(doing, "make", { ...question(), update, seed }, (k, n) => {
     $("progress").max = n; $("progress").value = k;
-    say("", k < n ? `${doing} ${k} of ${n} attempts done` : "Checking the rota…");
+    say("", k < n ? L(`${doing} ${k} of ${n} attempts done`, `${doing} ${k} de ${n} intentos hechos`)
+      : L("Checking the rota…", "Comprobando el cuadrante…"));
   });
   if (!out) return;
   answer = out;
@@ -687,8 +807,10 @@ function keep() {
 }
 function where() {
   $("where").textContent = kept
-    ? "Your work is kept in this browser, where anybody who uses it can see it. Nothing is sent anywhere."
-    : "This browser isn't keeping your work. Save a file before you close the page.";
+    ? L("Your work is kept in this browser, where anybody who uses it can see it. Nothing is sent anywhere.",
+        "Tu trabajo se guarda en este navegador, donde puede verlo cualquiera que lo use. No se envía nada a ningún sitio.")
+    : L("This browser isn't keeping your work. Save a file before you close the page.",
+        "Este navegador no está guardando tu trabajo. Guarda un archivo antes de cerrar la página.");
 }
 function load() {
   let old = null;
@@ -706,13 +828,15 @@ onstorage = e => {                                 // changed in another tab: fo
 onbeforeunload = e => { if (!kept && book.unsaved) e.preventDefault(); };
 
 $("forget").onclick = () => {
-  if (!confirm("Forget everything entered here? Only the files you saved will be left.")) return;
+  if (!confirm(L("Forget everything entered here? Only the files you saved will be left.",
+    "¿Olvidar todo lo que has escrito aquí? Solo quedarán los archivos que hayas guardado."))) return;
   try { localStorage.removeItem("rota"); } catch {}
   $("news").hidden = true;
   load();
 };
 $("drop").onclick = () => {
-  if (!confirm(`Delete ${title(s)} and everything in it? Its shifts will stop counting in the other months.`)) return;
+  if (!confirm(L(`Delete ${title(s)} and everything in it? Its shifts will stop counting in the other months.`,
+    `¿Eliminar ${title(s)} y todo lo que contiene? Sus turnos dejarán de contar en los demás meses.`))) return;
   book.months.splice(book.at, 1);
   book.unsaved = true;
   go(book.months[Math.max(0, book.at - 1)]);
@@ -720,14 +844,14 @@ $("drop").onclick = () => {
 
 // ---- files -----------------------------------------------------------------
 const list = names => names.length < 2 ? names.join("")
-  : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  : `${names.slice(0, -1).join(", ")} ${L("and", "y")} ${names[names.length - 1]}`;
 
 $("save").onclick = async () => {
-  const out = await work("Saving…", "save_file", book.months.map(plain));
+  const out = await work(L("Saving…", "Guardando…"), "save_file", { months: book.months.map(plain), spanish: lang === "es" });
   if (!out) return;
-  if (out.problems) return news("bad", "The file wasn't saved.", ...out.problems);
+  if (out.problems) return news("bad", () => [L("The file wasn't saved.", "No se ha guardado el archivo."), ...out.problems.map(tr)]);
   const used = book.months.filter(m => m.people.length).map(title);
-  const a = el("a", { download: `Rota ${used[0]}${used.length > 1 ? ` to ${used[used.length - 1]}` : ""}.xlsx`,
+  const a = el("a", { download: `${L("Rota", "Cuadrante")} ${used[0]}${used.length > 1 ? ` ${L("to", "a")} ${used[used.length - 1]}` : ""}.xlsx`,
     href: URL.createObjectURL(new Blob([Uint8Array.from(atob(out.file), c => c.charCodeAt(0))])) });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -739,7 +863,8 @@ $("file").onchange = async () => {
   const file = $("file").files[0];
   if (!file) return;
   if (book.unsaved && book.months.some(m => m.people.length) &&
-      !confirm("Opening a file replaces what is here now, and it isn't saved in a file. Open it anyway?"))
+      !confirm(L("Opening a file replaces what is here now, and it isn't saved in a file. Open it anyway?",
+        "Al abrir un archivo se sustituye lo que hay ahora, que no está guardado en ningún archivo. ¿Abrirlo de todos modos?")))
     return $("file").value = "";
   const data = await new Promise(done => {
     const r = new FileReader();
@@ -747,12 +872,13 @@ $("file").onchange = async () => {
     r.readAsDataURL(file);
   });
   $("file").value = "";                            // so the same file can be opened again
-  const out = await work(`Opening ${file.name}…`, "open_file", { name: file.name, data });
+  const out = await work(`${L("Opening", "Abriendo")} ${file.name}…`, "open_file", { name: file.name, data });
   if (!out) return;
-  if (out.problems.length) return news("bad", ...out.problems);
+  if (out.problems.length) return news("bad", () => out.problems.map(tr));
   book = fresh(out.months.map(unplain));
   go(book.months[book.at]);
-  news("", `Opened ${file.name}: ${list(book.months.map(title))}.`, ...out.notes);
+  const opened = book.months;
+  news("", () => [`${L("Opened", "Abierto")} ${file.name}: ${list(opened.map(title))}.`, ...out.notes.map(tr)]);
 };
 
 // ---- the rest --------------------------------------------------------------
@@ -773,6 +899,10 @@ $("example").onclick = () => {
   book.unsaved = false;                            // nothing of theirs to lose
 };
 
+// The language chosen here before, or else the browser's first one of the two.
+let chosen;
+try { chosen = localStorage.getItem("lang"); } catch {}
+speak([chosen, ...navigator.languages].map(l => l?.slice(0, 2)).find(l => l === "en" || l === "es") ?? "en");
 load();                                            // and the solver with it, while they type
 </script>
 </body>

@@ -6,7 +6,8 @@
 
 **[Open it in your browser](https://luisvl99.github.io/Rota-Calculator/)**: free,
 nothing to install, no Excel needed. Type the names, paint the days each person
-can't work, and press *Make rota*. What you type stays on your computer.
+can't work, and press *Make rota*. What you type stays on your computer. In
+English and Spanish (*en inglés y en español*).
 
 ![The web page with a finished month: ten people, the days they cannot work in grey, a holiday in red and the shifts in blue](docs/web-page.png)
 
@@ -113,7 +114,8 @@ flowchart TD
     W --> A["verify.py<br/>independent audit, shares no code"]
 ```
 
-> **Language:** the code, the messages and the documentation are in English. The
+> **Language:** the web page is in English and Spanish. The code, the messages of
+> the Excel version and the documentation are in English. The
 > workbook it reads belongs to a Spanish hospital, so Spanish month names,
 > weekday letters, row labels and option keys are all still understood — see
 > *A note on language* in [DOCUMENTATION.md](DOCUMENTATION.md). `START HERE.txt`
