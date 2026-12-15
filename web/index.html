@@ -59,6 +59,7 @@ details tbody th { text-align: left; padding: 0 10px; white-space: nowrap; }
 #share small { color: var(--soft); margin-left: 3px; }
 #share .far { color: var(--warn); font-weight: 700; }
 .quiet { border-color: transparent; color: var(--soft); text-decoration: underline; padding-inline: 6px; }
+#later { margin: 0; }
 a { color: inherit; }
 .hint { color: var(--soft); font-size: 14px; margin: 0 0 12px; }
 
@@ -159,6 +160,22 @@ progress { accent-color: var(--shift); width: 160px; }
       <label><input id="relax" type="checkbox"> Allow less rest if there is no other way</label>
       <label><input id="eves" type="checkbox"> The day before a holiday counts as a holiday too</label>
       <label><input id="next_holiday" type="checkbox"> The 1st of next month is a holiday</label>
+      <label>Wishes count
+        <select id="wishes">
+          <option value="NONE">not at all</option>
+          <option value="LOW">a little</option>
+          <option value="NORMAL">normally</option>
+          <option value="HIGH">a lot</option>
+          <option value="MAXIMUM">as much as possible</option>
+        </select></label>
+      <label>Search
+        <select id="quality">
+          <option value="FAST">quick: a few seconds</option>
+          <option value="NORMAL">normal: 10 to 30 seconds</option>
+          <option value="HIGH">long: a minute or two</option>
+          <option value="MAXIMUM">very long: a few minutes</option>
+        </select></label>
+      <span id="later" class="hint">These two change the next rota you make, not this one.</span>
     </fieldset>
 
     <fieldset id="brushes">
@@ -226,6 +243,7 @@ soon.setDate(1); soon.setMonth(soon.getMonth() + 1);
 const month = (rest = {}) => ({
   year: soon.getFullYear(), month: soon.getMonth() + 1, holidays: [], eves: true,
   next_holiday: false, weekday: [2, 3], special: [3, 3], gap: 3, relax: true,
+  wishes: "NORMAL", quality: "NORMAL",
   made: false, updated: false, people: [], ...rest });
 const fresh = (months = [month()]) => ({ version: 1, at: months.length - 1, unsaved: false, months });
 let book = fresh(), s = book.months[0];
@@ -327,6 +345,7 @@ function offerButtons() {
   $("again").hidden = $("print").hidden = running || !s.made;
   $("back").hidden = running || !s.made || !s.people.some(p => p.was);
   $("cancel").hidden = $("progress").hidden = !running;
+  $("later").hidden = !s.made;
 }
 
 const after = m => m.month < 12 ? { year: m.year, month: m.month + 1 } : { year: m.year + 1, month: 1 };
@@ -340,8 +359,8 @@ function buildMonths() {
   if (!last.people.length) return;                 // nothing to carry over yet
   const b = el("button", { type: "button" }, `Add ${title(next)}`);
   b.onclick = () => {                              // same people and rules, clean days
-    const { weekday, special, gap, relax, eves } = last;
-    const m = month({ ...next, weekday: [...weekday], special: [...special], gap, relax, eves,
+    const { weekday, special, gap, relax, eves, wishes, quality } = last;
+    const m = month({ ...next, weekday: [...weekday], special: [...special], gap, relax, eves, wishes, quality,
       holidays: last.next_holiday ? [1] : [],
       people: last.people.map(p => ({ name: p.name, shifts: p.shifts, marks: {}, days: null, was: null, before: null })) });
     book.months.push(m);
@@ -459,6 +478,7 @@ function fill() {                                  // from `s` to the controls
   $("week0").value = s.weekday[0]; $("week1").value = s.weekday[1];
   $("spec0").value = s.special[0]; $("spec1").value = s.special[1];
   $("gap").value = s.gap; $("relax").checked = s.relax;
+  $("wishes").value = s.wishes; $("quality").value = s.quality;
   $("eves").checked = s.eves; $("next_holiday").checked = s.next_holiday;
   offer();
 }
@@ -491,6 +511,7 @@ $("rules").oninput = e => {
   s.weekday = [number($("week0")), number($("week1"))];
   s.special = [number($("spec0")), number($("spec1"))];
   s.gap = +$("gap").value; s.relax = $("relax").checked;
+  s.wishes = $("wishes").value; s.quality = $("quality").value;
   s.eves = $("eves").checked; s.next_holiday = $("next_holiday").checked;
   offer(); changed(); build();
 };
@@ -674,7 +695,7 @@ function load() {
   try { old = JSON.parse(localStorage.getItem("rota")); } catch { kept = false; }
   answer = null;
   for (const b of old?.version === 1 ? [old, fresh()] : [fresh()])
-    try { book = b; s = b.months[b.at]; fill(); build(); break; }
+    try { b.months = b.months.map(m => month(m)); book = b; s = b.months[b.at]; fill(); build(); break; }
     catch (e) { console.error(e); }                // damaged: start again
   where(); report(); checkSoon();
 }

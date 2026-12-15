@@ -12,7 +12,7 @@
 | `rota.py` | The program |
 | `verify.py` | **Independent** auditor: re-reads a finished workbook, with code written separately, and checks the constraints. For auditing a rota that has been touched up by hand |
 | `web/` | The web page: the same solver with no workbook, in the browser. See section 9 |
-| `tests/` | 177 automated checks. `python tests/run.py`, and `tests/README.md` explains what each one covers |
+| `tests/` | 179 automated checks. `python tests/run.py`, and `tests/README.md` explains what each one covers |
 | `START HERE.txt` | Three-step guide for people who do not touch code |
 
 > **`verify.py` shares no code with `rota.py` on purpose.** All of its value lies
@@ -839,5 +839,8 @@ work: browsers refuse to run `worker.js` that way.
   and `tests/test_web.py` fails if one slips through.
 - **Rest is counted differently.** The page asks for days *off* between shifts;
   `rota.py` counts days from one shift to the next, which is one more.
+- **Wishes count** and **Search** are PREFERENCE WEIGHT and QUALITY of
+  `Options.txt`, with the same values (`GREEN_LEVELS`, `QUALITY_LEVELS`). Changing
+  them does not touch the rota on screen, only the next one made.
 - People per day can be any range there, one for weekdays and one for weekends
   and holidays, through the pairs `COVERAGE_BY_BLOCK` accepts.

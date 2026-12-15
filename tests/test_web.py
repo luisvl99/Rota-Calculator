@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import unittest
+import unittest.mock
 
 import openpyxl
 
@@ -35,7 +36,8 @@ def month(people, weekday=(1, 1), special=(1, 1), **kw):
     """November 2026 (30 days, starts on a Sunday) unless told otherwise."""
     m = {"year": 2026, "month": 11, "holidays": [], "eves": True,
          "next_holiday": False, "weekday": list(weekday), "special": list(special), "gap": 3,
-         "relax": True, "made": any(p["days"] for p in people),
+         "relax": True, "wishes": "NORMAL", "quality": "NORMAL",
+         "made": any(p["days"] for p in people),
          "people": people, "earlier": []}
     m.update(kw)
     return m
@@ -275,6 +277,24 @@ class AfterItIsMade(Bridge):
         self.assertGreater(sum(map(len, self.moved(m, out))), 20)
         self.assertEqual(self.ask("make", dict(m, seed=5))["days"], out["days"])
 
+    def test_how_much_wishes_count_and_how_long_it_searches(self):
+        # P1 to P3 only wish for weekends, which have to be shared out
+        weekends = [d for d in range(1, 31) if calendar.weekday(2026, 11, d) >= 5]
+        people = [person("P%d" % i, 7, like=weekends if i < 4 else [])
+                  for i in range(1, 11)]
+        granted = {}
+        for wishes in ("NONE", "MAXIMUM"):
+            m = month(people, weekday=(2, 3), special=(2, 3), wishes=wishes)
+            out = self.ask("make", m)
+            self.assert_obeys(m, out)
+            granted[wishes] = sum(len(set(p["like"]) & set(d))
+                                  for p, d in zip(people, out["days"]))
+        self.assertGreater(granted["MAXIMUM"], granted["NONE"])
+        with unittest.mock.patch.dict(R.QUALITY_LEVELS, HIGH=(1000, 5)):
+            seen = []
+            self.ask("make", dict(m, quality="HIGH"), lambda k, n: seen.append(n))
+        self.assertEqual(seen, [5] * 5)
+
     def test_the_fair_share_is_the_one_in_the_report(self):
         done = {"MTW": 5, "THU": 0, "FRI": 1, "SS": 4, "PRE": 0, "HOL": 1, "OTHER": 2}
         people = [person("P%d" % i, 7) for i in range(1, 11)]
@@ -387,7 +407,8 @@ class Files(Bridge):
                         weekday=(0, 1), special=(0, 2), eves=False, **OCTOBER)
         november = month([person("José Núñez", 3, off=[5, 6], must=[20]),
                           person("=1+1", None)], holidays=[2, 30], gap=2,
-                         relax=False, next_holiday=True)
+                         relax=False, next_holiday=True, wishes="HIGH",
+                         quality="FAST")
         for m in (october, november):
             del m["earlier"]                               # only for check and make
         return october, november
@@ -400,6 +421,14 @@ class Files(Bridge):
         # Excel must not work a name out as a formula
         wb = openpyxl.load_workbook(io.BytesIO(self.save(*months)))
         self.assertEqual(wb["October 2026"]["B4"].data_type, "s")
+
+    def test_rules_missing_from_a_saved_file_or_made_up(self):
+        wb = openpyxl.load_workbook(io.BytesIO(self.save(*self.two_months())))
+        rules = wb["Rules"]
+        rules["K2"], rules["L2"] = None, None      # saved before there were any
+        rules["K3"], rules["L3"] = "LOTS", 7
+        for m in self.open(wb)["months"]:
+            self.assertEqual((m["wishes"], m["quality"]), ("NORMAL", "NORMAL"))
 
     def test_a_rota_that_no_longer_fits_comes_back_the_same(self):
         m = month([person("Ana", 3, off=[9], days=[9, 12, 20]),

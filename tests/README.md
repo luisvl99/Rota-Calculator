@@ -5,7 +5,7 @@ not produce an error on screen: it produces a rota **that looks correct** and
 that somebody publishes. So these checks concentrate on what can break silently,
 not on pushing a coverage percentage up.
 
-177 checks, about a minute, standard library only.
+179 checks, about a minute, standard library only.
 
 ---
 
@@ -96,7 +96,7 @@ the user's to edit.
 | `test_rules.py` | 22 | The five hard constraints and the independent auditor |
 | `test_options.py` | 24 | `Options.txt`, the command line and the whole program |
 | `test_regressions.py` | 26 | One test per bug already fixed, so it cannot come back |
-| `test_web.py` | 35 | The web page's side: a month with no workbook, messages that make sense without one, changing a finished rota, the fair share, earlier months, and saving and opening files. The page itself (HTML and JavaScript) is not covered |
+| `test_web.py` | 37 | The web page's side: a month with no workbook, messages that make sense without one, changing a finished rota, the fair share, earlier months, and saving and opening files. The page itself (HTML and JavaScript) is not covered |
 | `common.py` | — | The test-sheet factory and the shared helpers |
 | `fixtures/` | — | Frozen workbooks: `touchup_agosto.xlsx` is the sample `Agosto` with 2 vetoes and 7 agreed shifts |
 | `run.py` | — | The runner |

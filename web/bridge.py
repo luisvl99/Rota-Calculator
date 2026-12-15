@@ -23,6 +23,8 @@ A month, as the page sends it and as `open_file` gives it back:
      "special": [3, 3],            same for weekends and holidays (and eves)
      "gap": 3,                     days from one shift to the next, at least
      "relax": true,                allow less if there is no other way
+     "wishes": "NORMAL",           how much they count (rota.GREEN_LEVELS)
+     "quality": "NORMAL",          how long to search (rota.QUALITY_LEVELS)
      "made": true,                 is there a rota?
      "people": [{"name": "Ana", "shifts": 7,
                  "off": [1], "like": [2], "must": [5],
@@ -55,7 +57,8 @@ LETTERS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 GREEN, RED, YELLOW = "FF00B050", "FFFF0000", "FFFFFF00"
 BEFORE = tuple(rota.BLOCKS) + ("OTHER",)
 DEFAULTS = {"weekday": [2, 3], "special": [3, 3], "gap": 3, "relax": True,
-            "eves": True, "next_holiday": False}
+            "eves": True, "next_holiday": False, "wishes": "NORMAL",
+            "quality": "NORMAL"}
 
 
 def _rest(match):
@@ -336,8 +339,13 @@ def _make(m, progress):
     # same rest, or shifts nobody asked to move would have to.
     gap = rota.rota_gap(*month[:2]) if update and m["relax"] else None
     pr = rota.Problem(*month, gap=gap, touchup=update)
+    rota.GREEN_BONUS = rota.GREEN_LEVELS[m["wishes"]]
+    # NORMAL is rota.py's own setting
+    moves, attempts = (rota.QUALITY_LEVELS[m["quality"]]
+                       if m["quality"] != "NORMAL"
+                       else (rota.ITERATIONS, rota.RESTARTS))
     how = SimpleNamespace(keep_ones=True, seed=m.get("seed", rota.SEED),
-                          restarts=rota.RESTARTS, iter=rota.ITERATIONS)
+                          restarts=attempts, iter=moves)
     with contextlib.redirect_stdout(_Screen(progress)) as screen:
         pr, days, _ = rota.search(pr, *month, how)
     if days is None:
@@ -363,7 +371,8 @@ RULES_HEAD = ("Month", "Weekdays: fewest", "Weekdays: most",
               "Weekends and holidays: fewest", "Weekends and holidays: most",
               "Days off between shifts", "Less rest if there is no other way",
               "The day before a holiday counts too",
-              "The 1st of next month is a holiday", "Rota")
+              "The 1st of next month is a holiday", "Rota",
+              "Wishes count", "Search")
 
 
 def _save(months):
@@ -393,7 +402,8 @@ def _save(months):
         ws.append([_title(m)] + m["weekday"] + m["special"] + [m["gap"] - 1]
                   + ["YES" if m[k] else "NO"
                      for k in ("relax", "eves", "next_holiday")]
-                  + ["MADE" if m["made"] else "NOT MADE"])
+                  + ["MADE" if m["made"] else "NOT MADE", m["wishes"],
+                     m["quality"]])
     for c in ws[1]:
         ws.column_dimensions[c.column_letter].width = len(c.value) + 2
     out = io.BytesIO()
@@ -412,7 +422,11 @@ def _saved_rules(wb):
                 "weekday": list(row[1:3]), "special": list(row[3:5]),
                 "gap": off + 1 if _whole(off, 0, 2) else DEFAULTS["gap"],
                 "relax": flags[0], "eves": flags[1], "next_holiday": flags[2],
-                "made": row[9] != "NOT MADE"}
+                "made": row[9] != "NOT MADE",
+                # a file can say anything, and one from before these has none
+                "wishes": row[10] if row[10] in rota.GREEN_LEVELS else "NORMAL",
+                "quality": row[11] if row[11] in rota.QUALITY_LEVELS
+                else "NORMAL"}
     return out
 
 
