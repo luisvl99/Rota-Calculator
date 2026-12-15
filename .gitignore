@@ -33,5 +33,9 @@ __pycache__/
 .venv/
 venv/
 
+# --- Web page -----------------------------------------------------------------
+# Python for the browser: tools/get_pyodide.py downloads it
+web/vendor/
+
 # --- Tests --------------------------------------------------------------------
 .pytest_cache/

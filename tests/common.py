@@ -183,7 +183,8 @@ def quiet():
 # `rota.py` keeps its settings in module-level variables and `main()` changes
 # them while reading Options.txt.  A test that calls `main()` has to put them
 # back or it contaminates the ones that follow.
-_SETTINGS = ("SEED", "IDEAL_GAP", "RELAX_GAP", "GREEN_BONUS",
+_SETTINGS = ("SEED", "MIN_PER_DAY", "MAX_PER_DAY",
+             "IDEAL_GAP", "RELAX_GAP", "GREEN_BONUS",
              "COVERAGE_BY_BLOCK", "MANUAL_HOLIDAYS", "LAST_DAY_IS_PRE_HOLIDAY",
              "DEFAULT_YEAR", "ITERATIONS", "RESTARTS")
 

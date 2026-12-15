@@ -11,7 +11,8 @@
 | `Options.txt` | Every setting, in plain commented text. Replaces the command line |
 | `rota.py` | The program |
 | `verify.py` | **Independent** auditor: re-reads a finished workbook, with code written separately, and checks the constraints. For auditing a rota that has been touched up by hand |
-| `tests/` | 109 automated checks. `python tests/run.py`, and `tests/README.md` explains what each one covers |
+| `web/` | The web page: the same solver with no workbook, in the browser. See section 9 |
+| `tests/` | 177 automated checks. `python tests/run.py`, and `tests/README.md` explains what each one covers |
 | `START HERE.txt` | Three-step guide for people who do not touch code |
 
 > **`verify.py` shares no code with `rota.py` on purpose.** All of its value lies
@@ -766,3 +767,77 @@ And to put your mind at rest, the independent auditor on whatever came out:
 ```bash
 python verify.py "Provisional - SEPTIEMBRE.xlsx" Septiembre
 ```
+
+---
+
+## 9. The web page
+
+`web/` is a page where people, days off and rules are typed and painted on
+screen, with no Excel and nothing to install. It can also open a workbook and
+save one. The `.bat` and `Options.txt` have nothing to do with it.
+
+It is published at <https://luisvl99.github.io/Rota-Calculator/>. To try a
+change, from the root of the repository:
+
+```bash
+python tools/get_pyodide.py        # once: Python for the browser, into web/vendor/
+python -m http.server 8730 --bind 127.0.0.1
+```
+
+and open <http://localhost:8730/web/>. Opening `index.html` as a file does not
+work: browsers refuse to run `worker.js` that way.
+
+| File | What it does |
+|---|---|
+| `index.html` | The page: the grid, the painting, the messages, the printing. No libraries |
+| `worker.js` | Loads Pyodide, openpyxl and `rota.py` in a background thread and passes questions on |
+| `vendor/` | Pyodide and openpyxl, about 5.6 MB to download on the first visit. Not in the repository: `tools/get_pyodide.py` fetches it |
+| `bridge.py` | Turns the page's data into a month `rota.py` can read, and its answers into words for somebody without a workbook |
+
+- **`rota.py` is used as it is.** `bridge.py` writes the month into a workbook in
+  memory, with the same layout and colours as a real one, so what is checked,
+  searched and verified is exactly what the `.bat` does.
+- **Months.** "Add …" starts the next month with the same people and rules. Every
+  earlier month with a rota counts towards a fair share, and the last one also
+  for the rest between shifts. What was done before the first month can be typed
+  in under "Shifts done before".
+- **Keeping the work.** Every change is stored in the browser (`localStorage`),
+  so closing the page loses nothing. Anybody who uses that browser can see it:
+  "Forget this data" deletes it.
+- **Save file** gives a normal `.xlsx` with a sheet per month, in the layout
+  `rota.py` reads, so the `.bat` and `verify.py` take it too. Its last sheet,
+  `Rules`, holds what a month's sheet has no place for (people a day, rest);
+  only the page reads it. It does not keep a department's own formatting.
+- **Open file** reads those files and a department's own workbook. Tabs with no
+  row of day numbers are skipped; a month that cannot be read is left out and
+  the page says why. If the tab's name lacks the month or the year, they are
+  worked out from the weekday letters, and the page says which ones it took. The
+  'Should' row is not used.
+- **The rota on screen is always judged, never believed.** The page runs
+  `rota.verify` on it after every change, and on one that comes from a file, and
+  says what it breaks. A change that breaks nothing needs nothing done.
+- **Changing a finished rota.** Mark what is different (a day somebody can't
+  work any more, another number of shifts, a new person) and press "Update
+  rota". It is the touch-up the `.bat` does for 1s in red, so "Must work" days
+  stay put and as few shifts as possible move. Those are ringed in the table and
+  listed by person. "Try another" and "Make a new one" start from zero instead,
+  with a random seed. "Previous rota" goes back one rota, and pressed again it
+  returns.
+- **How the shifts are shared** has the same numbers as the report's SHARE BY
+  BLOCK: what each person has done, this month and before, next to their fair
+  share.
+- **Nothing typed leaves the computer.** The page's Content-Security-Policy
+  forbids it from contacting anything; only the worker downloads, from the same
+  site, and it sends nothing. The printout leaves out who cannot work.
+- **Publishing.** `.github/workflows/pages.yml` publishes `web/` and `rota.py` on
+  every push to `main` that passes the tests. The repository needs Settings >
+  Pages > Source set to "GitHub Actions", once. The versions of Pyodide and
+  openpyxl are pinned by their hash in `tools/get_pyodide.py`, and a download
+  that does not match stops the publishing.
+- **Changing a message in `rota.py`** can leave a word that means nothing on the
+  page ("doctors", "hand-written ones"). `WORDS` in `bridge.py` translates them,
+  and `tests/test_web.py` fails if one slips through.
+- **Rest is counted differently.** The page asks for days *off* between shifts;
+  `rota.py` counts days from one shift to the next, which is one more.
+- People per day can be any range there, one for weekdays and one for weekends
+  and holidays, through the pairs `COVERAGE_BY_BLOCK` accepts.

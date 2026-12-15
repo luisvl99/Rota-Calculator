@@ -4,6 +4,18 @@
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![python: 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)](#requirements)
 
+**[Open it in your browser](https://luisvl99.github.io/Rota-Calculator/)**: free,
+nothing to install, no Excel needed. Type the names, paint the days each person
+can't work, and press *Make rota*. What you type stays on your computer.
+
+![The web page with a finished month: ten people, the days they cannot work in grey, a holiday in red and the shifts in blue](docs/web-page.png)
+
+It shares out the weekends and holidays fairly, counting earlier months, and
+tells you why when a month has no solution. If somebody drops out of a finished
+rota, it moves as few shifts as possible. It opens and saves Excel files too.
+
+## Or in the Excel workbook you already have
+
 Fills in a monthly on-call rota for a hospital department, straight into the
 Excel sheet the department already uses. You colour in the cells, say how many
 shifts each person owes, double-click a `.bat`, and ten seconds later you have a
@@ -116,12 +128,17 @@ ends up with three weekends in a row, someone else with none since March. The
 constraints interact — a single "I can't do the 14th" can cascade through half
 the month — and a spreadsheet cannot tell you whether a solution exists at all.
 
-The design decision that makes it usable is that **the spreadsheet is the
-interface**. There is no database, no web app, no new thing to learn. The
-department keeps the workbook it already has; the program reads the colours out
-of it and writes the `1`s back in.
+The design decision that made it usable in the department it was written for is
+that **the spreadsheet is the interface**. There is no database and no new thing
+to learn. The department keeps the workbook it already has; the program reads
+the colours out of it and writes the `1`s back in. The web page came later, for
+everybody who has no such workbook, and runs the same program.
 
 ## Requirements
+
+The [web page](https://luisvl99.github.io/Rota-Calculator/) only needs an
+up-to-date browser on a computer (tried in Chrome and Edge). For the Excel
+version:
 
 - Python 3.8+
 - `openpyxl` (the only dependency)

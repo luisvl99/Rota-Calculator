@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page itself may not contact anything: names and absences stay here. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; worker-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Rota calculator</title>
+<meta name="description" content="Makes a fair monthly shift rota in your browser: who can't work when, how many shifts each person does, weekends and holidays shared out. Free, nothing to install, nothing is sent anywhere.">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #14161b);
+  --ink: light-dark(#16181d, #eceef2);
+  --soft: light-dark(#5b6170, #a3a9b8);
+  --line: light-dark(#d5d8df, #363b47);
+  --rest: light-dark(#f1f2f5, #1e222a);       /* weekends, holidays, eves */
+  --shift: light-dark(#1f3fae, #8aa4ff);
+  --on-shift: light-dark(#ffffff, #10142a);
+  --off: light-dark(#c3c8d2, #4a505e);
+  --like: light-dark(#d3edc4, #2c4a20);
+  --bad: light-dark(#b3201a, #ff9d94);
+  --warn: light-dark(#7a4b00, #f2c063);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+main, header { padding: 0 clamp(16px, 3vw, 40px); }
+header { padding-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+h1 { font-size: 28px; line-height: 1.1; margin: 0 auto 0 0; }
+button, input, select { font: inherit; color: inherit; }
+button, select, input[type=number], input[type=text] {
+  min-height: 36px; padding: 4px 10px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--soft); }
+:focus-visible { outline: 3px solid var(--shift); outline-offset: 1px; }
+.main { background: var(--shift); color: var(--on-shift); border-color: var(--shift);
+        font-weight: 600; padding-inline: 20px; }
+fieldset { border: 0; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap;
+           align-items: center; gap: 10px 28px; }
+legend { position: absolute; clip-path: inset(50%); }
+label { display: inline-flex; align-items: center; gap: 8px; }
+input[type=number] { width: 64px; }
+#year { width: 88px; }
+input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-color: var(--shift); }
+#months { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+#months [aria-current=true] { background: var(--shift); color: var(--on-shift); border-color: var(--shift); font-weight: 600; }
+#news { border: 1px solid var(--line); border-left: 4px solid var(--shift); padding: 10px 14px; margin: 0 0 16px; }
+#news.bad { border-left-color: var(--bad); }
+#news p { margin: 0 0 6px; overflow-wrap: anywhere; white-space: pre-line; }
+#news p:first-child { font-weight: 600; }
+summary { cursor: pointer; padding: 6px 0; }
+details { margin: 0 0 16px; }
+details .scroll { max-width: 900px; }
+details thead th { padding: 4px 8px; }
+details tbody th { text-align: left; padding: 0 10px; white-space: nowrap; }
+#share small { color: var(--soft); margin-left: 3px; }
+#share .far { color: var(--warn); font-weight: 700; }
+.quiet { border-color: transparent; color: var(--soft); text-decoration: underline; padding-inline: 6px; }
+a { color: inherit; }
+.hint { color: var(--soft); font-size: 14px; margin: 0 0 12px; }
+
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; }
+th, td { border: 0 solid var(--line); border-width: 0 1px 1px 0; padding: 0; height: 32px;
+         text-align: center; font-weight: 400; }
+tr > :last-child { border-right: 0; }
+tfoot th, tfoot td { border-bottom: 0; color: var(--soft); height: 28px; }
+.who { position: sticky; left: 0; z-index: 1; background: var(--bg); text-align: left; min-width: 190px; }
+.who > div { display: flex; align-items: center; }
+thead .who, tfoot .who { padding-left: 10px; }
+table input { border-color: transparent !important; border-radius: 0 !important; width: 100% !important; min-height: 31px !important; }
+table input:hover { border-color: var(--line) !important; }
+.n { min-width: 62px; }
+.day { min-width: 28px; }
+thead button { width: 100%; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 0; line-height: 1.15; }
+thead button small { display: block; color: var(--soft); }
+.rest, .rest button { background: var(--rest); }
+thead button[aria-pressed=true] { background: var(--bad); color: var(--bg); }
+thead button[aria-pressed=true] small { color: inherit; }
+tbody .day { cursor: crosshair; user-select: none; touch-action: manipulation; }
+tbody .day:focus-visible { outline-offset: -3px; }
+.like { background: var(--like); }
+.off { background: var(--off); }
+.must { box-shadow: inset 0 0 0 2px var(--shift); font-weight: 700; }
+.on { background: var(--shift); color: var(--on-shift); font-weight: 700; }
+.on.must { text-decoration: underline; }
+.on.off { background: var(--bad); color: var(--bg); }
+.moved { outline: 3px solid var(--warn); outline-offset: -3px; }
+.moved:not(.on) { outline-style: dashed; outline-width: 2px; outline-offset: -2px; }
+.drop { min-height: 30px; border: 0; padding: 0 10px; color: var(--soft); }
+.drop:hover { color: var(--bad); }
+#brushes label { border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px 5px 8px; cursor: pointer; }
+#brushes label:has(:checked) { border-color: var(--shift); box-shadow: inset 0 0 0 1px var(--shift); }
+#brushes { gap: 8px; }
+.key { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line); font-size: 14px; }
+.under { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 20px; }
+
+#bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+       padding: 12px clamp(16px, 3vw, 40px); background: var(--bg); border-top: 1px solid var(--line); }
+#buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+#say { flex: 1 1 240px; max-height: 34vh; overflow-y: auto; }
+#say p { margin: 0 0 4px; white-space: pre-line; }
+#say.bad p:first-child { color: var(--bad); }
+#say.warn p:first-child { color: var(--warn); }
+#say p:first-child { font-weight: 600; }
+progress { accent-color: var(--shift); width: 160px; }
+[hidden] { display: none !important; }
+#paper { display: none; }
+
+@media print {
+  @page { size: landscape; margin: 10mm; }
+  :root { color-scheme: light; }
+  header, #months, #news, #rules, #brushes, details, .hint, .under, #bar, .drop { display: none !important; }
+  #paper { display: block; font-size: 20px; margin: 0 0 8px; }
+  main { padding: 0; }
+  .scroll { overflow: visible; }
+  table { font-size: 11px; }
+  th, td { height: 20px; }
+  table { table-layout: fixed; }
+  .who { min-width: 0; width: 150px; position: static; }
+  .n { min-width: 0; width: 44px; }
+  .day { min-width: 0; }
+  table input { min-height: 0 !important; padding: 0 4px; }
+  thead button { height: 28px; }
+  * { print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rota calculator</h1>
+  <button id="open" type="button">Open file</button>
+  <button id="save" type="button">Save file</button>
+  <input id="file" type="file" accept=".xlsx" hidden>
+</header>
+<main>
+  <div id="news" role="status" hidden></div>
+  <div id="editor">
+    <nav id="months" aria-label="Months"></nav>
+    <h2 id="paper"></h2>
+    <fieldset id="rules">
+      <legend>Month and rules</legend>
+      <label>Month <select id="month"></select></label>
+      <label>Year <input id="year" type="number" min="1900" max="2999"></label>
+      <label>Weekdays <input id="week0" type="number" min="0" aria-label="Weekdays: fewest people">
+        to <input id="week1" type="number" min="0" aria-label="Weekdays: most people"> people</label>
+      <label>Weekends and holidays
+        <input id="spec0" type="number" min="0" aria-label="Weekends and holidays: fewest people">
+        to <input id="spec1" type="number" min="0" aria-label="Weekends and holidays: most people"> people</label>
+      <label>Between shifts
+        <select id="gap">
+          <option value="3">at least 2 days off</option>
+          <option value="2">at least 1 day off</option>
+          <option value="1">no rest needed</option>
+        </select></label>
+      <label><input id="relax" type="checkbox"> Allow less rest if there is no other way</label>
+      <label><input id="eves" type="checkbox"> The day before a holiday counts as a holiday too</label>
+      <label><input id="next_holiday" type="checkbox"> The 1st of next month is a holiday</label>
+    </fieldset>
+
+    <fieldset id="brushes">
+      <legend>What to paint on the days</legend>
+      <label><input type="radio" name="brush" value="off" checked> <span class="key off">×</span> Can't work</label>
+      <label><input type="radio" name="brush" value="like"> <span class="key like">+</span> Would like to</label>
+      <label><input type="radio" name="brush" value="must"> <span class="key must">1</span> Must work</label>
+      <label><input type="radio" name="brush" value=""> <span class="key"></span> Clear</label>
+    </fieldset>
+    <p class="hint">Click or drag across the days to paint them. Click a day number to make it a holiday.
+      On the keyboard, move with the arrows and press ×, +, 1 or Delete.</p>
+
+    <div class="scroll"><table id="grid" role="grid" aria-label="People and days"></table></div>
+    <div class="under">
+      <button id="add" type="button">Add person</button>
+      <button id="example" type="button">Show me an example</button>
+      <button id="drop" type="button">Delete this month</button>
+    </div>
+    <details id="share" open>
+      <summary>How the shifts are shared</summary>
+      <p class="hint">All the shifts so far: this month's and the ones before it. The small number is the fair share,
+        in proportion to how many shifts each person does. In colour, a whole shift or more away from it.</p>
+      <div class="scroll"><table></table></div>
+    </details>
+    <details id="before">
+      <summary></summary>
+      <p class="hint">How many shifts each person had already done, so that they count towards a fair share.
+        Leave it empty if everybody starts from zero.</p>
+      <div class="scroll"><table></table></div>
+    </details>
+    <p class="hint"><span id="where"></span> <button id="forget" type="button" class="quiet">Forget this data</button></p>
+    <p class="hint">Free and open source: <a href="https://github.com/luisvl99/Rota-Calculator">how it works and where to report a problem</a>.
+      It runs on <a href="https://pyodide.org">Pyodide</a> and <a href="https://openpyxl.readthedocs.io">openpyxl</a>.</p>
+  </div>
+</main>
+<div id="bar">
+  <div id="say" role="status"></div>
+  <progress id="progress" hidden aria-label="Making the rota"></progress>
+  <div id="buttons">
+  <button id="cancel" type="button" hidden>Cancel</button>
+  <button id="back" type="button" hidden>Previous rota</button>
+  <button id="print" type="button" hidden>Print</button>
+  <button id="again" type="button" hidden>Try another</button>
+  <button id="make" type="button" class="main">Make rota</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+                "August", "September", "October", "November", "December"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MARK = { off: ["×", "can't work"], like: ["+", "would like to work"], must: ["1", "must work"] };
+
+const soon = new Date();
+soon.setDate(1); soon.setMonth(soon.getMonth() + 1);
+
+// Everything the person has entered: the months in order, and which one is on
+// screen, `s`.  People: {name, shifts, marks: {day: "off"}, days: [their shifts
+// in the rota] or null, was: [the same in the rota before it] or null, before:
+// {THU: 2} or null}.  `made`: there is a rota; `updated`: it is the one before
+// with a few shifts moved.  bridge.py documents the rest, which is what it
+// gets.  `unsaved`: is there anything no file has yet?
+const month = (rest = {}) => ({
+  year: soon.getFullYear(), month: soon.getMonth() + 1, holidays: [], eves: true,
+  next_holiday: false, weekday: [2, 3], special: [3, 3], gap: 3, relax: true,
+  made: false, updated: false, people: [], ...rest });
+const fresh = (months = [month()]) => ({ version: 1, at: months.length - 1, unsaved: false, months });
+let book = fresh(), s = book.months[0];
+let answer = null;                  // the last check of the month on screen
+let kept = true, printing = false, running = false;
+
+// ---- the month -------------------------------------------------------------
+const length = () => new Date(s.year, s.month, 0).getDate();
+const weekday = d => new Date(s.year, s.month - 1, d).getDay();
+const eve = d => s.eves && !s.holidays.includes(d) &&
+  (s.holidays.includes(d + 1) || (s.next_holiday && d === length()));
+const rest = d => [0, 6].includes(weekday(d)) || s.holidays.includes(d) || eve(d);
+const title = m => `${MONTHS[m.month - 1]} ${m.year}`;
+const called = i => s.people[i].name.trim() || `Person ${i + 1}`;
+
+// ---- the grid --------------------------------------------------------------
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+}
+const cell = (i, d) => $("grid").querySelector(`[data-i="${i}"][data-d="${d}"]`);
+
+function show(i, d, td = cell(i, d)) {
+  const p = s.people[i], on = !!p.days?.includes(d);
+  const mark = printing ? "" : p.marks[d];        // a printed rota hides who can't
+  const moved = s.updated && !printing && on !== !!p.was?.includes(d);
+  td.className = ["day", rest(d) && "rest", mark, on && "on", moved && "moved"].filter(Boolean).join(" ");
+  td.textContent = on ? "1" : mark ? MARK[mark][0] : "";
+  td.setAttribute("aria-label", `${called(i)}, ${DAYS[weekday(d)]} ${d}` +
+    (mark ? `: ${MARK[mark][1]}` : "") + (on ? ", on shift" : "") + (moved ? on ? ", new" : ", no longer on shift" : ""));
+}
+
+function build() {
+  const n = length(), all = [...Array(n)].map((_, k) => k + 1);
+  const head = el("tr", {}, el("th", { className: "who", scope: "col" }, "Person"),
+    el("th", { className: "n", scope: "col" }, "Shifts"),
+    ...all.map(d => {
+      const holiday = s.holidays.includes(d);
+      const b = el("button", { type: "button", "aria-pressed": holiday,
+        "aria-label": `${DAYS[weekday(d)]} ${d}, holiday`,
+        title: eve(d) ? "The day before a holiday" : "" },
+        el("small", {}, DAYS[weekday(d)].slice(0, 2)), String(d));
+      b.onclick = () => {
+        s.holidays = holiday ? s.holidays.filter(x => x !== d) : [...s.holidays, d];
+        changed(); build();
+        $("grid").querySelectorAll("thead button")[d - 1].focus();
+      };
+      return el("th", { className: "day" + (rest(d) ? " rest" : ""), scope: "col" }, b);
+    }));
+  const rows = s.people.map((p, i) => {
+    const name = el("input", { type: "text", value: p.name, placeholder: "Name",
+                               autocomplete: "off", "aria-label": `Name of person ${i + 1}` });
+    name.oninput = () => { p.name = name.value; changed(); };
+    name.onchange = () => { all.forEach(d => show(i, d)); $("b" + i)?.replaceChildren(called(i)); };   // they say the name too
+    name.onkeydown = e => {
+      if (e.key !== "Enter") return;
+      if (i + 1 < s.people.length) $("grid").querySelectorAll("tbody .who input")[i + 1].focus();
+      else add();
+    };
+    const shifts = el("input", { type: "number", min: 0, max: n, value: p.shifts ?? "",
+                                 "aria-label": `Shifts for ${called(i)}` });
+    shifts.oninput = () => { p.shifts = number(shifts); changed(); };
+    const drop = el("button", { type: "button", className: "drop", title: "Remove",
+                                "aria-label": `Remove ${called(i)}` }, "×");
+    drop.onclick = () => {
+      if ((p.days || Object.keys(p.marks).length) && !confirm(`Remove ${called(i)} and their days?`)) return;
+      s.people.splice(i, 1);
+      changed(); build(); $("add").focus();
+    };
+    return el("tr", {}, el("th", { className: "who", scope: "row" }, el("div", {}, name, drop)),
+      el("td", { className: "n" }, shifts),
+      ...all.map(d => {
+        const td = el("td", { tabIndex: i || d > 1 ? -1 : 0 });
+        td.dataset.i = i; td.dataset.d = d;
+        show(i, d, td);
+        return td;
+      }));
+  });
+  const foot = el("tr", {}, el("th", { className: "who", scope: "row" }, "People each day"), el("td"),
+    ...all.map(d => el("td", { className: rest(d) ? "rest" : "" },
+      s.made ? String(s.people.filter(p => p.days?.includes(d)).length) : "")));
+  $("grid").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows),
+                            el("tfoot", { hidden: !s.made }, foot));
+  $("example").hidden = s.people.length > 0 || book.months.length > 1;
+  $("drop").hidden = book.months.length < 2;
+  $("paper").textContent = `Rota, ${title(s)}` + (wrong() ? " (doesn't meet every rule yet)" : "");
+  document.title = s.made ? `Rota, ${title(s)}` : "Rota calculator";      // also names the PDF
+  buildMonths(); buildBefore(); offerButtons();
+}
+
+// Is the rota on screen one that no longer fits, or never did?
+const wrong = () => s.made && !!(answer?.broken?.length || answer?.problems.length);
+function offerButtons() {
+  $("make").textContent = s.made ? "Update rota" : "Make rota";
+  $("again").textContent = wrong() ? "Make a new one" : "Try another";
+  $("make").hidden = running || (s.made && !wrong());
+  $("again").hidden = $("print").hidden = running || !s.made;
+  $("back").hidden = running || !s.made || !s.people.some(p => p.was);
+  $("cancel").hidden = $("progress").hidden = !running;
+}
+
+const after = m => m.month < 12 ? { year: m.year, month: m.month + 1 } : { year: m.year + 1, month: 1 };
+function buildMonths() {
+  const last = book.months[book.months.length - 1], next = after(last);
+  $("months").replaceChildren(...book.months.map(m => {
+    const b = el("button", { type: "button", "aria-current": m === s }, title(m));
+    b.onclick = () => go(m);
+    return b;
+  }));
+  if (!last.people.length) return;                 // nothing to carry over yet
+  const b = el("button", { type: "button" }, `Add ${title(next)}`);
+  b.onclick = () => {                              // same people and rules, clean days
+    const { weekday, special, gap, relax, eves } = last;
+    const m = month({ ...next, weekday: [...weekday], special: [...special], gap, relax, eves,
+      holidays: last.next_holiday ? [1] : [],
+      people: last.people.map(p => ({ name: p.name, shifts: p.shifts, marks: {}, days: null, was: null, before: null })) });
+    book.months.push(m);
+    go(m); changed();
+  };
+  $("months").append(b);
+}
+
+const KINDS = { MTW: "Mon to Wed", THU: "Thursday", FRI: "Friday", SS: "Weekend",
+                PRE: "Day before a holiday", HOL: "Holiday", OTHER: "Not known which" };
+function buildBefore() {
+  const first = s === book.months[0] && s.people.length > 0;
+  $("before").hidden = !first;
+  if (!first) return;
+  $("before").querySelector("summary").textContent = `Shifts done before ${title(s)}`;
+  $("before").querySelector("table").replaceChildren(
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Person"),
+      ...Object.entries(KINDS).map(([k, label]) => el("th", { scope: "col", id: "b" + k }, label)))),
+    el("tbody", {}, ...s.people.map((p, i) => el("tr", {}, el("th", { scope: "row", id: "b" + i }, called(i)),
+      ...Object.keys(KINDS).map(k => {
+        const n = el("input", { type: "number", min: 0, value: p.before?.[k] || "",
+                                "aria-labelledby": `b${i} b${k}` });
+        n.oninput = () => { p.before = { ...p.before, [k]: number(n) }; changed(); };
+        return el("td", {}, n);
+      })))));
+}
+
+function buildShare() {
+  const { total, kinds } = answer?.share ?? {};
+  $("share").hidden = total?.length !== s.people.length;       // none, or somebody has just come or gone
+  if ($("share").hidden) return;
+  const wishes = p => Object.keys(p.marks).filter(d => p.marks[d] === "like").map(Number);
+  const wished = s.people.some(p => wishes(p).length);
+  $("share").querySelector("table").replaceChildren(
+    el("thead", {}, el("tr", {}, ...["Person", ...Object.keys(kinds).map(k => KINDS[k]), "All shifts",
+      ...(wished ? ["Wishes granted this month"] : [])].map(t => el("th", { scope: "col" }, t)))),
+    el("tbody", {}, ...s.people.map((p, i) => el("tr", {}, el("th", { scope: "row" }, called(i)),
+      ...Object.values(kinds).map(k => {
+        const [have, fair] = k[i];
+        return el("td", { className: Math.abs(have - fair) >= 1 ? "far" : "" }, `${have} `, el("small", {}, fair.toFixed(1)));
+      }),
+      el("td", {}, String(total[i])),
+      ...(wished ? [el("td", {}, wishes(p).length ? `${wishes(p).filter(d => p.days?.includes(d)).length} of ${wishes(p).length}` : "")] : [])))));
+}
+
+function go(m) {                                   // puts a month on screen
+  s = m; book.at = book.months.indexOf(m);
+  answer = null;
+  fill(); build(); keep(); checkSoon();
+}
+
+function add(name = "") {
+  const last = s.people[s.people.length - 1];
+  s.people.push({ name, shifts: last ? last.shifts : 5, marks: {}, days: null, was: null, before: null });
+  changed(); build();
+  $("grid").querySelector("tbody tr:last-child .who input").focus();
+}
+
+// ---- painting --------------------------------------------------------------
+let stroke = null, from = null;     // what this click or drag is painting, and its last cell
+const brush = () => document.querySelector("[name=brush]:checked").value;
+const place = e => { const c = e.target.closest("[data-d]"); return c && [+c.dataset.i, +c.dataset.d]; };
+const toggle = (i, d, mark) => s.people[i].marks[d] === mark ? "" : mark;
+
+function paint(i, d, mark) {
+  const marks = s.people[i].marks;
+  if ((marks[d] ?? "") === mark) return;
+  if (mark) marks[d] = mark; else delete marks[d];
+  show(i, d); changed();
+}
+$("grid").onpointerdown = e => {
+  const at = place(e);
+  if (!at || e.button) return;
+  stroke = toggle(...at, brush());
+  from = at;
+  paint(...at, stroke);
+};
+$("grid").onpointerover = e => {
+  const at = place(e);
+  if (!at || stroke === null || !(e.buttons & 1)) return;
+  // A quick drag jumps over cells without telling: paint the ones in between
+  // too, or a day off would be missed without anybody noticing.
+  const [i, d] = from, down = at[0] - i, along = at[1] - d;
+  const steps = Math.max(Math.abs(down), Math.abs(along));
+  for (let k = 1; k <= steps; k++)
+    paint(i + Math.round(down * k / steps), d + Math.round(along * k / steps), stroke);
+  from = at;
+};
+onpointerup = onpointercancel = () => stroke = null;
+
+$("grid").onkeydown = e => {
+  const at = place(e);
+  if (!at || e.ctrlKey || e.metaKey || e.altKey) return;
+  const [i, d] = at;
+  const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0],
+                 Home: [0, 1 - d], End: [0, length() - d] }[e.key];
+  const mark = { " ": brush(), Enter: brush(), x: "off", X: "off", "×": "off", "+": "like",
+                 1: "must", Delete: "", Backspace: "" }[e.key];
+  if (move) cell(i + move[0], d + move[1])?.focus();
+  else if (mark !== undefined) paint(i, d, toggle(i, d, mark));
+  else return;
+  e.preventDefault();
+};
+$("grid").addEventListener("focusin", e => {       // Tab returns to the last cell used
+  if (!place(e)) return;
+  $("grid").querySelector("[data-d][tabindex='0']").tabIndex = -1;
+  e.target.tabIndex = 0;
+});
+
+// ---- the rules -------------------------------------------------------------
+const number = input => input.value === "" ? null : Number(input.value);
+
+function fill() {                                  // from `s` to the controls
+  $("month").value = s.month; $("year").value = s.year;
+  $("week0").value = s.weekday[0]; $("week1").value = s.weekday[1];
+  $("spec0").value = s.special[0]; $("spec1").value = s.special[1];
+  $("gap").value = s.gap; $("relax").checked = s.relax;
+  $("eves").checked = s.eves; $("next_holiday").checked = s.next_holiday;
+  offer();
+}
+function offer() {                                 // only the choices that change something
+  $("relax").parentElement.hidden = s.gap === 1;
+  $("next_holiday").parentElement.hidden = !s.eves;
+}
+$("month").append(...MONTHS.map((m, k) => el("option", { value: k + 1 }, m)));
+$("rules").oninput = e => {
+  const year = number($("year"));
+  if (e.target.id === "month" || e.target.id === "year") {
+    if (!(Number.isInteger(year) && year >= 1900 && year <= 2999)) return;   // still typing
+    const to = { year, month: +$("month").value };
+    if (book.months.some(m => m !== s && title(m) === title(to))) {
+      fill();
+      return news("bad", `You already have ${title(to)}.`, "Choose it above the rules, or delete one of the two.");
+    }
+    const shape = m => [new Date(m.year, m.month, 0).getDate(), new Date(m.year, m.month - 1, 1).getDay()].join();
+    const other = shape(to) !== shape(s);          // a rota for other weekdays is no use
+    if (other && s.made && !confirm(`The rota of ${title(s)} will be removed, because the days of ${title(to)} are different. Go on?`))
+      return fill();
+    Object.assign(s, to);
+    book.months.sort((a, b) => a.year - b.year || a.month - b.month);
+    book.at = book.months.indexOf(s);
+    if (other) {
+      s.people.forEach(p => p.days = p.was = null);
+      s.made = false;
+    }
+  }
+  s.weekday = [number($("week0")), number($("week1"))];
+  s.special = [number($("spec0")), number($("spec1"))];
+  s.gap = +$("gap").value; s.relax = $("relax").checked;
+  s.eves = $("eves").checked; s.next_holiday = $("next_holiday").checked;
+  offer(); changed(); build();
+};
+
+// ---- the solver, in worker.js ----------------------------------------------
+let worker = null, last = 0;
+const waiting = new Map();
+
+function start() {
+  worker = new Worker("worker.js");
+  worker.onerror = e => failed(e.message);
+  worker.onmessage = ({ data }) => {
+    if (data.failed) return failed(data.failed);
+    const w = waiting.get(data.id);
+    if (!w) return;                                // "ready", or a cancelled question
+    if (data.progress) return w.progress?.(...data.progress);
+    waiting.delete(data.id);
+    data.error ? w.no(new Error(data.error)) : w.yes(data.answer);
+  };
+}
+function stop(why) {
+  worker?.terminate(); worker = null;
+  const left = [...waiting.values()];
+  waiting.clear();
+  left.forEach(w => w.no(why));
+}
+function failed(detail) { stop(Object.assign(new Error(detail), { loading: true })); }
+
+function ask(what, question, progress) {
+  if (!worker) start();
+  return new Promise((yes, no) => {
+    waiting.set(++last, { yes, no, progress });
+    worker.postMessage({ id: last, what, text: JSON.stringify(question) });
+  });
+}
+// A month as bridge.py wants it (lists of days, not a mark for each), and back.
+const plain = m => ({ ...m, people: m.people.map(p => {
+  const of = mark => Object.keys(p.marks).filter(d => p.marks[d] === mark).map(Number);
+  return { name: p.name, shifts: p.shifts, off: of("off"), like: of("like"), must: of("must"),
+           days: p.days ?? [], before: p.before };
+}) });
+const unplain = m => month({ ...m, people: m.people.map(({ off, like, must, days, ...p }) => ({
+  ...p, days: m.made ? days : null, was: null,
+  marks: Object.fromEntries(Object.entries({ off, like, must }).flatMap(([mark, l]) => l.map(d => [d, mark]))) })) });
+const question = () => ({ ...plain(s), earlier: book.months.slice(0, book.at).map(plain) });
+
+// ---- what the page says ----------------------------------------------------
+function say(kind, ...lines) {
+  $("say").className = kind;
+  $("say").replaceChildren(...lines.map(t => el("p", {}, t)));
+}
+function news(kind, ...lines) {                     // stays until it is read
+  const ok = el("button", { type: "button" }, "OK");
+  ok.onclick = () => { $("news").hidden = true; toBar(); };
+  $("news").className = kind;
+  $("news").replaceChildren(...lines.map(t => el("p", {}, t)), ok);
+  $("news").hidden = false;
+  $("news").scrollIntoView({ block: "nearest" });
+}
+const toBar = () => ($("make").hidden ? $("again") : $("make")).focus();
+
+// What has to be told to people after an update.
+const moves = () => s.people.flatMap((p, i) => {
+  const out = (p.was ?? []).filter(d => !p.days?.includes(d)), into = (p.days ?? []).filter(d => !p.was?.includes(d));
+  if (!out.length && !into.length) return [];
+  return `${called(i)}: ` + (out.length === 1 && into.length === 1 ? `from day ${out} to day ${into}`
+    : [out.length && `no longer on day ${out.join(", ")}`, into.length && `now on day ${into.join(", ")}`].filter(Boolean).join("; "));
+});
+
+function report() { offerButtons(); buildShare(); tell(); }
+function tell() {
+  const few = (list, n = 4) => list.length <= n ? list
+    : [...list.slice(0, n), `And ${list.length - n} more like these.`];
+  if (!s.people.length) return say("", "Add the people who share the shifts, or look at the example.");
+  if (answer?.broken?.length) return say("bad", "This rota doesn't meet what you ask for now:", ...few(answer.broken),
+    ...(answer.problems.length ? ["No other rota can either:", ...few(answer.problems)]
+                               : ["Update rota moves as few shifts as it can. Make a new one starts again."]));
+  if (answer?.problems.length) return say("bad", ...few(answer.problems));
+  if (answer?.broken) {
+    const moved = s.updated ? moves() : [];
+    return say(answer.close.length ? "warn" : "",
+      `The rota is ready and meets every rule${answer.close.length ? " but one" : ""}: ${answer.total} shifts for ${s.people.length} people.`,
+      ...(answer.close.length ? ["These shifts are closer together than you asked:", ...few(answer.close, 6)] : []),
+      ...(moved.length ? [`Compared with the previous rota, ${moved.length} of ${s.people.length} people change:`, ...moved] : []));
+  }
+  const past = book.months.slice(0, book.at).filter(m => m.made).map(title);
+  if (answer) say("", `${s.people.length} people, ${answer.total} shifts to share out. ` +
+    (answer.low === answer.high ? "That is exactly what the month needs." : `Between ${answer.low} and ${answer.high} fit this month.`),
+    ...(past.length ? [`Counting the shifts from ${past.join(", ")} for a fair share.`] : []), ...answer.notes);
+}
+function trouble(e) {
+  console.error(e);
+  say("bad", e.loading ? "The calculator couldn't load." : "The calculator stopped because of an unexpected error.",
+    location.protocol === "file:" ? "This page doesn't work when opened as a file. Open it from a web address."
+    : e.loading ? "Check the internet connection and try again. What you entered is still here."
+    : `What you entered is still here. If it happens again, report this: ${e.message.trim().split("\n").pop()}`);
+}
+
+// Checks while typing: one question at a time, always about the latest state.
+let timer, checking = false;
+function changed() {
+  book.unsaved = true;
+  keep(); checkSoon();
+}
+function checkSoon() { clearTimeout(timer); timer = setTimeout(check, 250); }
+async function check() {
+  if (running) return;
+  if (checking) return checkSoon();
+  checking = true;
+  if (!answer && s.people.length) say("", "Getting the calculator ready…");
+  const about = s;
+  try {
+    const a = await ask("check", question());
+    if (about === s && !running) { answer = a; report(); }
+  } catch (e) { if (!running) trouble(e); }
+  checking = false;
+}
+
+// One long job at a time, with the page locked and a way out.  Gives the
+// answer, or nothing if it failed or was cancelled (and then it has said so).
+async function work(doing, what, data, progress) {
+  if (running) return;
+  const from = document.activeElement;
+  const lock = on => {
+    running = $("editor").inert = $("open").disabled = $("save").disabled = on;
+    offerButtons();
+  };
+  lock(true);
+  clearTimeout(timer);
+  $("progress").removeAttribute("value");
+  say("", doing);
+  $("cancel").focus();
+  let out;
+  try { out = await ask(what, data, progress); tell(); }
+  catch (e) { e === "cancelled" ? tell() : trouble(e); }
+  lock(false);
+  from.focus();
+  return out;
+}
+
+async function make(update) {
+  const doing = update ? "Updating the rota…" : "Making the rota…";
+  // the first one always comes out the same; after that, a different one
+  const seed = s.made && !update ? Math.floor(Math.random() * 1e9) : undefined;
+  const out = await work(doing, "make", { ...question(), update, seed }, (k, n) => {
+    $("progress").max = n; $("progress").value = k;
+    say("", k < n ? `${doing} ${k} of ${n} attempts done` : "Checking the rota…");
+  });
+  if (!out) return;
+  answer = out;
+  if (out.days) {
+    s.people.forEach((p, i) => { p.was = s.made ? p.days : null; p.days = out.days[i]; });
+    s.updated = update;
+    s.made = book.unsaved = true;
+    keep(); build();
+  }
+  report(); toBar();
+}
+$("make").onclick = () => make(s.made);
+$("again").onclick = () => make(false);
+$("back").onclick = () => {                        // and back again, pressed twice
+  for (const p of s.people) [p.days, p.was] = [p.was ?? [], p.days];
+  changed(); build();
+};
+$("cancel").onclick = () => stop("cancelled");
+
+// ---- keeping it ------------------------------------------------------------
+// In this browser, after every change: closing the page loses nothing.
+function keep() {
+  try { localStorage.setItem("rota", JSON.stringify(book)); kept = true; }
+  catch { kept = false; }                          // private window, or full
+  where();
+}
+function where() {
+  $("where").textContent = kept
+    ? "Your work is kept in this browser, where anybody who uses it can see it. Nothing is sent anywhere."
+    : "This browser isn't keeping your work. Save a file before you close the page.";
+}
+function load() {
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem("rota")); } catch { kept = false; }
+  answer = null;
+  for (const b of old?.version === 1 ? [old, fresh()] : [fresh()])
+    try { book = b; s = b.months[b.at]; fill(); build(); break; }
+    catch (e) { console.error(e); }                // damaged: start again
+  where(); report(); checkSoon();
+}
+onstorage = e => {                                 // changed in another tab: follow it
+  if (e.key && e.key !== "rota") return;
+  stop("cancelled"); load();
+};
+onbeforeunload = e => { if (!kept && book.unsaved) e.preventDefault(); };
+
+$("forget").onclick = () => {
+  if (!confirm("Forget everything entered here? Only the files you saved will be left.")) return;
+  try { localStorage.removeItem("rota"); } catch {}
+  $("news").hidden = true;
+  load();
+};
+$("drop").onclick = () => {
+  if (!confirm(`Delete ${title(s)} and everything in it? Its shifts will stop counting in the other months.`)) return;
+  book.months.splice(book.at, 1);
+  book.unsaved = true;
+  go(book.months[Math.max(0, book.at - 1)]);
+};
+
+// ---- files -----------------------------------------------------------------
+const list = names => names.length < 2 ? names.join("")
+  : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+$("save").onclick = async () => {
+  const out = await work("Saving…", "save_file", book.months.map(plain));
+  if (!out) return;
+  if (out.problems) return news("bad", "The file wasn't saved.", ...out.problems);
+  const used = book.months.filter(m => m.people.length).map(title);
+  const a = el("a", { download: `Rota ${used[0]}${used.length > 1 ? ` to ${used[used.length - 1]}` : ""}.xlsx`,
+    href: URL.createObjectURL(new Blob([Uint8Array.from(atob(out.file), c => c.charCodeAt(0))])) });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  book.unsaved = false; keep();
+};
+
+$("open").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  if (book.unsaved && book.months.some(m => m.people.length) &&
+      !confirm("Opening a file replaces what is here now, and it isn't saved in a file. Open it anyway?"))
+    return $("file").value = "";
+  const data = await new Promise(done => {
+    const r = new FileReader();
+    r.onloadend = () => done(r.result?.split(",")[1] ?? "");      // after "data:…;base64,"
+    r.readAsDataURL(file);
+  });
+  $("file").value = "";                            // so the same file can be opened again
+  const out = await work(`Opening ${file.name}…`, "open_file", { name: file.name, data });
+  if (!out) return;
+  if (out.problems.length) return news("bad", ...out.problems);
+  book = fresh(out.months.map(unplain));
+  go(book.months[book.at]);
+  news("", `Opened ${file.name}: ${list(book.months.map(title))}.`, ...out.notes);
+};
+
+// ---- the rest --------------------------------------------------------------
+$("add").onclick = () => add();
+$("print").onclick = () => print();
+onbeforeprint = () => { printing = true; build(); };
+onafterprint = () => { printing = false; build(); };
+
+$("example").onclick = () => {
+  const days = (a, b) => [...Array(b - a + 1)].map((_, k) => a + k);
+  Object.assign(s, month({ year: 2026, month: 11, holidays: [9] }));
+  s.people = [["Alba Moreno", 7, days(9, 15)], ["Bruno Silva", 8, [], [14, 15]], ["Carla Nieto", 7, [], [], [1]],
+    ["Dario Vidal", 6, days(23, 30)], ["Elena Ortiz", 8, [4, 5]], ["Fabio Rossi", 8, [], [27]],
+    ["Gala Ibarra", 7, [20]], ["Hugo Lenz", 8], ["Irene Paz", 6, days(1, 8), [21, 22]], ["Jon Arana", 7, [17, 18]]]
+    .map(([name, shifts, off = [], like = [], must = []]) => ({ name, shifts, days: null, was: null, before: null, marks: Object.fromEntries(
+      [...off.map(d => [d, "off"]), ...like.map(d => [d, "like"]), ...must.map(d => [d, "must"])]) }));
+  fill(); changed(); build();
+  book.unsaved = false;                            // nothing of theirs to lose
+};
+
+load();                                            // and the solver with it, while they type
+</script>
+</body>
+</html>

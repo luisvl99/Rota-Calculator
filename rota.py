@@ -86,7 +86,9 @@ MIN_PER_DAY = 2
 MAX_PER_DAY = 3
 
 # How many doctors per day, by block.  None = free between MIN and MAX, decided
-# by the optimiser.  A number forces that day to have exactly that many.
+# by the optimiser.  A number forces that day to have exactly that many, and a
+# pair (2, 4) leaves it free between those two (web/bridge.py uses it; it has to
+# fall inside MIN..MAX, which verify() checks for every day).
 # CAREFUL: fair sharing on its own tends to leave the weekends at the minimum
 # (the fewer weekend shifts there are, the easier they are to share out), so it
 # is worth pinning here whatever you actually want.
@@ -1345,6 +1347,8 @@ class Problem:
             target = COVERAGE_BY_BLOCK.get(self.day_block[d])
             if target is None:
                 self.dmin[d], self.dmax[d] = MIN_PER_DAY, MAX_PER_DAY
+            elif isinstance(target, tuple):
+                self.dmin[d], self.dmax[d] = target
             else:
                 target = max(MIN_PER_DAY, min(MAX_PER_DAY, int(target)))
                 self.dmin[d] = self.dmax[d] = target
@@ -1404,7 +1408,8 @@ class Problem:
             if self.req[i] > mx:
                 err("IMPOSSIBLE: %s needs %d shifts but at most %d fit "
                     "(free days: %s)" %
-                    (self.names[i], self.req[i], mx, self.avail_l[i]),
+                    (self.names[i], self.req[i], mx,
+                     ", ".join(str(d) for d in self.avail_l[i]) or "none"),
                     # only the gap narrows this; if they do not fit even as
                     # separate days it is the colours, and there is no fixing it
                     about_gap=(len(self.avail_l[i]) >= self.req[i]))
@@ -1412,8 +1417,8 @@ class Problem:
                 err("IMPOSSIBLE: %s has %d shifts in the left-hand column; that "
                     "cannot be a negative number." % (self.names[i], self.req[i]))
             if len(self.fixed[i]) > self.req[i]:
-                err("IMPOSSIBLE: %s has %d ones written but only %d shifts "
-                    "allotted." % (self.names[i], len(self.fixed[i]), self.req[i]))
+                err("IMPOSSIBLE: %s has %d hand-written ones but is only due "
+                    "%d shifts." % (self.names[i], len(self.fixed[i]), self.req[i]))
             fj = sorted(self.fixed[i])
             for a, b in zip(fj, fj[1:]):
                 if b - a < self.gap:
@@ -1422,23 +1427,24 @@ class Problem:
                         "to be %d days between two shifts." %
                         (self.names[i],
                          "two agreed shifts (in green)" if both
-                         else "ones written", a, b, self.gap),
+                         else "hand-written ones", a, b, self.gap),
                         about_gap=True)
         tot = sum(self.req)
         smin = sum(self.dmin[1:])
         smax = sum(self.dmax[1:])
         if tot < smin:
-            err("IMPOSSIBLE: there are %d shifts shared among the doctors but "
-                "the coverage required needs at least %d.  Raise somebody's "
-                "quota or lower COVERAGE_BY_BLOCK." % (tot, smin))
+            err("IMPOSSIBLE: there are %d shifts to share out, but the doctors "
+                "asked for each day add up to at least %d.  Give somebody more "
+                "shifts, or ask for fewer doctors a day." % (tot, smin))
         if tot > smax:
-            err("IMPOSSIBLE: there are %d shifts but at most %d fit."
-                % (tot, smax))
+            err("IMPOSSIBLE: there are %d shifts to share out, but at most %d "
+                "fit.  Give somebody fewer shifts, or ask for more doctors a "
+                "day." % (tot, smax))
         for d in range(1, self.N + 1):
             free = sum(1 for i in range(self.M) if d in self.avail[i])
             if free < self.dmin[d]:
-                err("IMPOSSIBLE: day %d needs %d doctors and only %d have it "
-                    "free." % (d, self.dmin[d], free))
+                err("IMPOSSIBLE: day %d needs %d doctors and only %d can work "
+                    "it." % (d, self.dmin[d], free))
 
         # --- too many hand-written ones on the same day ---------------------
         for d in range(1, self.N + 1):
@@ -1910,7 +1916,7 @@ def search(pr, sheet, prev_sheet, hist, histT, a):
         last = (k == len(levels) - 1)
         if gap != pr.gap:
             pr = Problem(sheet, prev_sheet, hist, histT,
-                         keep_ones=a.keep_ones, gap=gap)
+                         keep_ones=a.keep_ones, gap=gap, touchup=pr.touchup)
 
         errors = pr.check()
         if errors:

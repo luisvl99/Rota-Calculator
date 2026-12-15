@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+The web page's side: web/bridge.py turns the page's plain data into a month
+rota.py can read, and rota.py's answers into words for somebody who has no
+workbook.  The page itself (HTML and JavaScript) is not covered here.
+"""
+import base64
+import calendar
+import collections
+import datetime
+import io
+import json
+import os
+import re
+import sys
+import unittest
+
+import openpyxl
+
+import common
+from common import R
+
+sys.path.insert(0, os.path.join(common.ROOT, "web"))
+import bridge               # noqa: E402
+
+
+def person(name, shifts, off=(), like=(), must=(), days=(), before=None):
+    return {"name": name, "shifts": shifts, "off": list(off),
+            "like": list(like), "must": list(must), "days": list(days),
+            "before": before}
+
+
+def month(people, weekday=(1, 1), special=(1, 1), **kw):
+    """November 2026 (30 days, starts on a Sunday) unless told otherwise."""
+    m = {"year": 2026, "month": 11, "holidays": [], "eves": True,
+         "next_holiday": False, "weekday": list(weekday), "special": list(special), "gap": 3,
+         "relax": True, "made": any(p["days"] for p in people),
+         "people": people, "earlier": []}
+    m.update(kw)
+    return m
+
+
+class Bridge(unittest.TestCase):
+    def setUp(self):
+        restore = common.settings_restored()
+        restore.__enter__()
+        self.addCleanup(restore.__exit__, None, None, None)
+        R.ITERATIONS, R.RESTARTS = 40000, 2
+
+    def ask(self, what, m, *more):
+        return json.loads(getattr(bridge, what)(json.dumps(m), *more))
+
+    def assert_obeys(self, m, out):
+        """The rules, counted here again from the page's own data."""
+        self.assertEqual(out["problems"], [])
+        n = calendar.monthrange(m["year"], m["month"])[1]
+        for p, days in zip(m["people"], out["days"]):
+            self.assertEqual(len(days), p["shifts"], p["name"])
+            self.assertFalse(set(days) & set(p["off"]), p["name"])
+            self.assertTrue({d for d in p["must"] if d <= n} <= set(days))
+        for d in range(1, n + 1):
+            eve = m["eves"] and (d + 1 in m["holidays"]
+                                 or (d == n and m["next_holiday"]))
+            special = (d in m["holidays"] or eve
+                       or calendar.weekday(m["year"], m["month"], d) >= 5)
+            low, high = m["special" if special else "weekday"]
+            self.assertTrue(low <= sum(d in x for x in out["days"]) <= high, d)
+
+
+class AMonthWithNoExcel(Bridge):
+    def test_it_comes_out_and_obeys_every_rule(self):
+        people = [person("Person %d" % i, 7, off=[i, i + 10], like=[i + 5])
+                  for i in range(1, 11)]
+        people[0]["must"] = [20]
+        m = month(people, weekday=(2, 3), special=(2, 4), holidays=[12])
+        seen = []
+        out = self.ask("make", m, lambda k, n: seen.append((k, n)))
+        self.assert_obeys(m, out)
+        self.assertEqual(seen, [(1, 2), (2, 2)])
+
+    def test_weekends_can_be_left_empty(self):
+        # an office: closed on Thursday 12, but open on the Wednesday before,
+        # so 20 of the 21 days from Monday to Friday need somebody
+        m = month([person("Ana", 7), person("Ben", 7), person("Caz", 6)],
+                  special=(0, 0), holidays=[12], eves=False, next_holiday=True,
+                  gap=1)
+        self.assert_obeys(m, self.ask("make", m))
+        self.assertEqual(self.ask("check", dict(m, eves=True))["high"], 18)
+
+    def test_the_eve_of_a_holiday_on_the_1st_counts_as_one(self):
+        # 30 November 2026 is a Monday
+        m = month([person("P%d" % i, 8) for i in range(5)], special=(2, 2),
+                  next_holiday=True)
+        self.assertEqual(self.ask("check", m)["low"], 20 + 2 * 10)
+        self.assert_obeys(m, self.ask("make", m))
+
+    def test_days_after_the_end_of_the_month_are_ignored(self):
+        # painted in a month of 31 days, then changed to February
+        m = month([person("P%d" % i, 7, off=[31], must=[30] if not i else [])
+                   for i in range(4)], month=2, holidays=[30])
+        self.assert_obeys(m, self.ask("make", m))
+
+    def test_the_rules_of_one_month_do_not_leak_into_the_next(self):
+        tight = month([person("P%d" % i, 10) for i in range(3)], gap=1,
+                      next_holiday=True, special=(1, 1))
+        self.ask("check", tight)
+        self.ask("check", month([person("P", 1)], weekday=(2, 3), special=(3, 3)))
+        self.assertEqual((R.IDEAL_GAP, R.LAST_DAY_IS_PRE_HOLIDAY), (3, {}))
+        self.assertEqual((R.MIN_PER_DAY, R.MAX_PER_DAY), (2, 3))
+
+
+class WhatThePageSays(Bridge):
+    def problems(self, people, **kw):
+        out = self.ask("check", month(people, **kw))
+        self.assertTrue(out["problems"], "no problem was found")
+        for text in out["problems"]:
+            # words that only mean something with the workbook or Options.txt
+            self.assertIsNone(
+                re.search(r"doctor|IMPOSSIBLE|written|column|cell|Options|"
+                          r"COVERAGE|\(in green\)|sheet|\b1s?\b people", text), text)
+        self.assertNotIn("days", self.ask("make", month(people, **kw)))
+        return " / ".join(out["problems"])
+
+    def test_nobody_yet(self):
+        self.assertIn("Add the people", self.problems([]))
+
+    def test_names_that_rota_py_could_not_tell_apart_or_would_drop(self):
+        self.assertIn("Two people are called ana", self.problems(
+            [person("Ana", 15), person(" ana ", 15)]))
+        self.assertIn("Person 2 has no name", self.problems(
+            [person("Ana", 15), person(" ", 15)]))
+        # it closes the list of names: whoever came below was lost
+        self.assertIn("kept for totals", self.problems(
+            [person("Ana", 10), person("Total Ben", 10), person("Caz", 10)]))
+
+    def test_a_number_left_empty(self):
+        self.assertIn("needs a number", self.problems([person("Ana", None)]))
+        self.assertIn("People a day on weekdays", self.problems(
+            [person("Ana", 5)], weekday=(3, 2)))
+
+    def test_shifts_that_do_not_add_up(self):
+        self.assertIn("20 shifts to share out", self.problems(
+            [person("Ana", 10), person("Ben", 10)]))
+        self.assertIn("at most 30 fit", self.problems(
+            [person("P%d" % i, 10) for i in range(4)]))
+
+    def test_a_person_without_enough_free_days(self):
+        self.assertIn("Ana needs 5 shifts but at most 1 fit", self.problems(
+            [person("Ana", 5, off=range(2, 31)), person("Ben", 10),
+             person("Caz", 10), person("Dee", 5)]))
+
+    def test_must_work_days(self):
+        rest = [person("P%d" % i, 9) for i in range(3)]
+        self.assertIn("'Must work' days but is only due 1 shift", self.problems(
+            [person("Ana", 1, must=[3, 9])] + rest))
+        self.assertIn(
+            "Ana has 'Must work' on days 3 and 4, and there have to be at "
+            "least 2 days off between shifts.",
+            self.problems([person("Ana", 3, must=[3, 4])] + rest, relax=False))
+        self.assertIn("maximum per day is 1", self.problems(
+            [person("Ana", 2, must=[3]), person("Ben", 1, must=[3])] + rest))
+
+    def test_days_nobody_can_avoid(self):
+        text = self.problems(
+            [person("Ana", 1, off=set(range(1, 31)) - {5}),
+             person("Ben", 1, off=set(range(1, 31)) - {5})]
+            + [person("P%d" % i, 7) for i in range(4)])
+        self.assertIn("On day 5, 2 people have to work no matter what", text)
+
+    def test_when_the_search_finds_nothing_it_says_which_days_fail(self):
+        R.ITERATIONS, R.RESTARTS = 1, 1
+        text = " / ".join(self.ask("make", month(
+            [person("P%d" % i, 10) for i in range(3)], relax=False))["problems"])
+        self.assertIn("couldn't find a rota", text)
+        self.assertRegex(text, r"Day \d+: \d+ (people|person), and there should be 1")
+        self.assertNotIn("QUALITY", text)
+
+    def test_closer_shifts_are_announced_and_then_listed(self):
+        # 2 people for 30 days: every other day is the best there is
+        m = month([person("Ana", 15), person("Ben", 15)])
+        self.assertIn("closer together", " ".join(self.ask("check", m)["notes"]))
+        out = self.ask("make", m)
+        self.assert_obeys(m, out)
+        # the page asks for days OFF, rota.py says how many days apart
+        self.assertEqual(out["broken"], [])
+        self.assertRegex(" ".join(out["close"]),
+                         r"Ana: days \d+ and \d+ \(1 day off between shifts\)")
+        self.assertTrue(self.ask("check", dict(m, relax=False))["problems"])
+
+
+class AfterItIsMade(Bridge):
+    def made(self, people, **kw):
+        m = month(people, **kw)
+        out = self.ask("make", m)
+        self.assert_obeys(m, out)
+        self.assertEqual((out["broken"], out["close"]), ([], []))
+        return dict(m, made=True, people=[dict(p, days=d) for p, d
+                                          in zip(people, out["days"])])
+
+    def moved(self, m, out):
+        return [set(p["days"]) ^ set(d) for p, d in zip(m["people"], out["days"])]
+
+    def ten(self):
+        return self.made([person("P%d" % i, 7, off=[i]) for i in range(1, 11)],
+                         weekday=(2, 3), special=(2, 3))
+
+    def test_somebody_cannot_do_a_day_after_all(self):
+        m = self.ten()
+        a, b = m["people"][:2]
+        day = a["days"][3]
+        a["off"].append(day)
+        b["must"].append(b["days"][0])
+        self.assertEqual(self.ask("check", m)["broken"][0],
+                         "P1 has a shift on day %d, which is ruled out for them" % day)
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        moved = self.moved(m, out)
+        self.assertIn(day, moved[0])
+        # that shift goes to somebody, who may have to give one back
+        self.assertLessEqual(sum(map(len, moved)), 4)
+        # made from scratch, nearly everything would move
+        self.assertGreater(sum(map(len, self.moved(m, self.ask("make", m)))), 20)
+
+    def test_a_change_of_shifts_or_of_people_moves_little_too(self):
+        m = self.ten()
+        m["people"][0]["shifts"], m["people"][1]["shifts"] = 8, 6
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        self.assertLessEqual(sum(map(len, self.moved(m, out))), 6)
+        m = self.ten()
+        m["people"][0]["shifts"] = 4
+        m["people"].append(person("New", 3))
+        self.assertIn("New does 0 shifts and is due 3", self.ask("check", m)["broken"])
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        self.assertLessEqual(sum(map(len, self.moved(m, out))), 10)
+
+    def test_it_still_moves_little_when_there_has_to_be_less_rest(self):
+        # 11 shifts with 2 days off in between do not fit in 30 days.  The
+        # second attempt, with less rest, used to nail down the whole old rota
+        m = self.made([person(n, 10) for n in ("Ana", "Ben", "Caz")])
+        m["people"][0]["shifts"], m["people"][1]["shifts"] = 11, 9
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        self.assertTrue(out["close"])
+        self.assertLessEqual(sum(map(len, self.moved(m, out))), 6)
+
+    def test_shifts_that_were_already_close_are_left_alone(self):
+        # four people in turn, except that P0 and P2 swapped days 5 and 3 on
+        # their own account, which leaves each of them with one day off
+        turns = [[d for d in range(1, 31) if d % 4 == k] for k in (1, 2, 3, 0)]
+        turns[0][1], turns[2][0] = 3, 5
+        m = month([person("P%d" % i, len(x), days=x) for i, x in enumerate(turns)])
+        m["people"][1]["off"].append(30)
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        self.assertEqual([sorted(x) for x in self.moved(m, out)],
+                         [[29, 30], [29, 30], [], []])
+        self.assertEqual(len(out["close"]), 2)
+
+    def test_a_change_that_breaks_nothing_needs_nothing(self):
+        m = self.ten()
+        p = m["people"][0]
+        p["off"].append(next(d for d in range(2, 31) if d not in p["days"]))
+        p["like"].append(p["days"][0])
+        self.assertEqual(self.ask("check", m)["broken"], [])
+        self.assertEqual(sum(map(len, self.moved(m, self.ask(
+            "make", dict(m, update=True))))), 0)
+
+    def test_another_one(self):
+        m = self.ten()
+        out = self.ask("make", dict(m, seed=5))
+        self.assert_obeys(m, out)
+        self.assertGreater(sum(map(len, self.moved(m, out))), 20)
+        self.assertEqual(self.ask("make", dict(m, seed=5))["days"], out["days"])
+
+    def test_the_fair_share_is_the_one_in_the_report(self):
+        done = {"MTW": 5, "THU": 0, "FRI": 1, "SS": 4, "PRE": 0, "HOL": 1, "OTHER": 2}
+        people = [person("P%d" % i, 7) for i in range(1, 11)]
+        people[0]["before"] = done
+        m = self.made(people, weekday=(2, 3), special=(2, 3), holidays=[12])
+        share = self.ask("check", m)["share"]
+        self.assertEqual(share["total"], [13 + 7] + [7] * 9)
+        self.assertEqual(sum(n for k in share["kinds"].values() for n, _ in k), 81)
+        for kind in share["kinds"].values():
+            self.assertAlmostEqual(sum(n for n, _ in kind), sum(f for _, f in kind))
+        sheet, last, start, total = bridge._read(m)
+        hist = collections.defaultdict(lambda: dict.fromkeys(R.BLOCKS, 0), start)
+        text = R.report(R.Problem(sheet, last, hist, total), sheet,
+                        [set(p["days"]) for p in m["people"]], hist, total)
+        for i, p in enumerate(people):
+            line = re.search(r"^%s .*" % p["name"], text, re.M).group()
+            self.assertEqual(
+                re.findall(r"(\d+)\(([ +-]+\d+\.\d)\)", line),
+                [("%d" % n, "%+4.1f" % (n - f)) for n, f in
+                 (k[i] for k in share["kinds"].values())
+                 if n or f > 0.4])                 # the report prints a dot
+
+
+OCTOBER = dict(year=2026, month=10)        # 31 days, starts on a Thursday
+
+
+class EarlierMonths(Bridge):
+    def weekends(self, days):
+        return sum(calendar.weekday(2026, 11, d) >= 5 for d in days)
+
+    def test_who_did_the_weekends_last_month_does_fewer_now(self):
+        people = [person(n, 10) for n in ("Ana", "Ben", "Caz")]
+        out = self.ask("make", month(people, gap=2))
+        self.assertEqual({self.weekends(x) for x in out["days"]}, {3})
+        # October: Ana did six weekend days, the others none
+        before = month([person("Ana", 6, days=[3, 10, 17, 24, 31, 4]),
+                        person("Ben", 6, days=[1, 5, 8, 12, 15, 19]),
+                        person("Caz", 6, days=[2, 6, 9, 13, 16, 20])], **OCTOBER)
+        m = month(people, gap=2, earlier=[before])
+        out = self.ask("make", m)
+        self.assert_obeys(m, out)
+        ana, ben, caz = [self.weekends(x) for x in out["days"]]
+        self.assertLess(ana, 3)
+        self.assertGreater(min(ben, caz), ana)
+        # and 31 October rules out 1 November
+        self.assertNotIn(1, out["days"][0])
+
+    def test_totals_typed_in_count_like_a_month_would(self):
+        done = {"MTW": 2, "THU": None, "FRI": 1, "SS": 4, "PRE": 0, "HOL": 1,
+                "OTHER": 3}
+        people = [person("Ana", 15, before=done), person("Ben", 15)]
+        m = month(people, gap=1)
+        _, _, hist, total = bridge._read(m)
+        self.assertEqual((hist["Ana"]["SS"], hist["Ana"]["THU"]), (4, 0))
+        self.assertEqual(total["Ana"], 11)
+        # still there when that month is no longer the one on screen, and the
+        # shifts done in it add to them
+        people[0]["days"] = [1, 2]
+        later = month([person("Ana", 15), person("Ben", 16)], month=12,
+                      earlier=[m])
+        _, last, hist, total = bridge._read(later)
+        self.assertEqual((last.name, total["Ana"]), ("November 2026", 13))
+        self.assertEqual((hist["Ana"]["SS"], hist["Ana"]["MTW"]), (5, 3))
+
+    def test_a_month_without_a_rota_counts_for_nothing(self):
+        empty = month([person("", None), person("Ana", 5, must=[31])], **OCTOBER)
+        _, last, _, total = bridge._read(
+            month([person("Ana", 30)], earlier=[empty]))
+        self.assertEqual((last, dict(total)), (None, {}))
+
+    def test_a_name_that_changed_is_pointed_out(self):
+        before = month([person("Ana", 1, days=[5]), person("Ben", 1, days=[9])],
+                       **OCTOBER)
+        out = self.ask("check", month([person("Ana", 15), person("Bén", 15)],
+                                      gap=2, earlier=[before]))
+        self.assertEqual(out["problems"], [])
+        self.assertIn("There are no earlier shifts for Bén", out["notes"][0])
+        self.assertNotRegex(" ".join(out["notes"]), "sheet|doctor|cell|I ")
+
+    def test_mistakes_in_an_earlier_month_say_which(self):
+        before = month([person("Ana", 1, days=[5]), person("ana", 1, days=[9])],
+                       **OCTOBER)
+        out = self.ask("check", month([person("Ana", 30)], gap=1,
+                                      earlier=[before]))
+        self.assertIn("October 2026: Two people are called ana",
+                      out["problems"][0])
+
+
+class Files(Bridge):
+    def save(self, *months):
+        out = self.ask("save_file", list(months))
+        self.assertNotIn("problems", out)
+        return base64.b64decode(out["file"])
+
+    def open(self, data, name="Rota.xlsx"):
+        if not isinstance(data, bytes):                    # a workbook
+            f = io.BytesIO()
+            data.save(f)
+            data = f.getvalue()
+        return json.loads(bridge.open_file(
+            json.dumps({"name": name, "data": base64.b64encode(data).decode()}),
+            datetime.date(2026, 12, 15)))
+
+    def two_months(self):
+        done = {"MTW": 2, "THU": 0, "FRI": 1, "SS": 4, "PRE": 0, "HOL": 1,
+                "OTHER": 3}
+        october = month([person("José Núñez", 2, off=[1], like=[3, 4],
+                                must=[9], days=[4, 9], before=done),
+                         person("=1+1", 1, days=[31])],
+                        weekday=(0, 1), special=(0, 2), eves=False, **OCTOBER)
+        november = month([person("José Núñez", 3, off=[5, 6], must=[20]),
+                          person("=1+1", None)], holidays=[2, 30], gap=2,
+                         relax=False, next_holiday=True)
+        for m in (october, november):
+            del m["earlier"]                               # only for check and make
+        return october, november
+
+    def test_what_is_saved_comes_back_the_same(self):
+        months = list(self.two_months())
+        out = self.open(self.save(*months))
+        self.assertEqual((out["problems"], out["notes"]), ([], []))
+        self.assertEqual(out["months"], months)
+        # Excel must not work a name out as a formula
+        wb = openpyxl.load_workbook(io.BytesIO(self.save(*months)))
+        self.assertEqual(wb["October 2026"]["B4"].data_type, "s")
+
+    def test_a_rota_that_no_longer_fits_comes_back_the_same(self):
+        m = month([person("Ana", 3, off=[9], days=[9, 12, 20]),
+                   person("Ben", 5, days=[1])])
+        del m["earlier"]
+        self.assertEqual(self.open(self.save(m))["months"], [m])
+
+    def test_the_auditor_and_the_bat_take_a_saved_file(self):
+        m = month([person("P%02d" % i, 7, off=[i, i + 10]) for i in range(1, 11)],
+                  weekday=(2, 3), special=(2, 3), holidays=[12])
+        for p, days in zip(m["people"], self.ask("make", m)["days"]):
+            p["days"] = days
+        m["made"] = True
+        wb = openpyxl.load_workbook(io.BytesIO(self.save(m)))
+        with common.saved(wb) as path:
+            code, text = common.audit(path, "November 2026")
+            self.assertEqual(code, 0, text)
+            with common.quiet() as screen:
+                code = R.main(["--excel", path, "--sheet", "November 2026",
+                               "--options", "none.txt", "--from-scratch",
+                               "--free-weekends", "--dry-run", "--iter", "40000"])
+            self.assertEqual(code, 0, screen.getvalue())
+
+    def test_names_that_would_be_lost_on_opening_are_not_saved(self):
+        out = self.ask("save_file", [month([person("Ana", 1), person("ANA", 2)]),
+                                     month([person("", 1)], month=12)])
+        self.assertIn("November 2026: Two people are called ANA", out["problems"][0])
+        self.assertIn("December 2026: Person 1 has no name", out["problems"][1])
+        self.assertIn("nobody", self.ask("save_file", [month([])])["problems"][0])
+
+    def test_a_departments_workbook_with_its_old_months(self):
+        with open(common.TOUCHUP_BOOK, "rb") as f:
+            out = self.open(f.read(), "Provisional.xlsx")
+        self.assertEqual([(m["year"], m["month"], m["made"], len(m["people"]))
+                          for m in out["months"]],
+                         [(2026, 6, True, 31), (2026, 7, True, 27),
+                          (2026, 8, True, 27)])
+        self.assertIn("'Agosto' was read as August 2026", " ".join(out["notes"]))
+        june, _, august = out["months"]
+        # no quotas in June: what each one did
+        self.assertEqual(sum(p["shifts"] for p in june["people"]), 98)
+        self.assertEqual(sum(len(p["must"]) for p in august["people"]), 7)
+        # the two shifts in red: the person cannot do that day any more
+        self.assertEqual(len(self.ask("check", dict(august, earlier=[]))["broken"]), 2)
+        self.assertEqual(sum(len(set(p["days"]) & set(p["off"]))
+                             for p in august["people"]), 2)
+
+    def test_a_sheet_on_its_own_called_hoja1(self):
+        wb = common.book("Hoja1", ones=[(0, 5), (1, 9)], agreed=[(2, 3)],
+                         vetoes=[(3, 8)], blocked=[(0, 1)], greens=[(0, 2)])
+        common.tables(wb, "Hoja1", so_far={0: [3, 1, 0, 2, 0, 0, 8]},
+                      this_month=False)
+        out = self.open(wb, "Guardias junio.xlsx")
+        (m,) = out["months"]
+        self.assertEqual((m["year"], m["month"], m["made"]), (2026, 6, False))
+        a, b, c, d = m["people"][:4]
+        self.assertEqual((a["off"], a["like"], a["must"]), ([1], [2], [5]))
+        self.assertEqual((b["must"], c["must"], d["must"], d["off"]),
+                         ([9], [3], [], [8]))
+        self.assertEqual((a["before"]["SS"], a["before"]["OTHER"], b["before"]),
+                         (2, 2, None))
+        notes = " ".join(out["notes"])
+        self.assertIn("'Hoja1' was read as June 2026", notes)
+        self.assertIn("3 shifts already written", notes)
+
+    def test_nothing_is_left_out_in_silence(self):
+        wb = common.book("Mayo 26", n_days=31, names=["Ana", "Ana"])
+        common.book("Junio 26", wb=wb)
+        common.book("Junio 2026", wb=wb)
+        wb.create_sheet("Notes")                           # not a month: nothing to say
+        out = self.open(wb)
+        self.assertEqual([m["month"] for m in out["months"]], [6])
+        self.assertEqual(len(out["notes"]), 2)
+        self.assertIn("'Mayo 26' was left out", out["notes"][0])
+        self.assertIn("already a sheet for June 2026", out["notes"][1])
+
+    def test_a_rota_from_a_file_is_judged_and_not_believed(self):
+        october = month([person("Ana", 1, days=[31])], **OCTOBER)
+        m = month([person("Ana", 4, off=[9], must=[20], days=[1, 9, 10]),
+                   person("Ben", 1, days=[4])], gap=2, relax=False,
+                  weekday=(0, 1), special=(0, 1), earlier=[october])
+        self.assertEqual(self.ask("check", m)["broken"], [
+            "Ana has a shift on day 1, which is ruled out for them",
+            "Ana has a shift on day 9, which is ruled out for them",
+            "Ana does 3 shifts and is due 4",
+            "Ana has no shift on day 20, a 'Must work' day",
+            "Ana: shifts on days 9 and 10 are too close together",
+            "Ana: day 1 is too close to their last shift of the month before"])
+        m["people"][1]["days"] = [1, 10]
+        self.assertIn("The rules ask for another number of people on these "
+                      "days: 1, 10", self.ask("check", m)["broken"])
+
+    def test_files_that_are_not_a_rota(self):
+        self.assertIn("couldn't be opened",
+                      self.open(b"not a workbook", "x.xlsx")["problems"][0])
+        self.assertIn("no month", self.open(openpyxl.Workbook())["problems"][0])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

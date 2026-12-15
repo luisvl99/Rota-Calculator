@@ -1,0 +1,57 @@
+name: pages
+
+# Every push to main publishes the web page (web/) at
+# https://luisvl99.github.io/Rota-Calculator/
+#
+# Needed once, in the repository: Settings > Pages > Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Build the site
+        # Only the page and the solver go in, in the same places as in the
+        # repository, so what is published is what was tried.  get_pyodide.py
+        # stops if a download is not the file the page was tested with.
+        run: |
+          python tools/get_pyodide.py
+          mkdir _site
+          cp -r web rota.py LICENSE _site/
+          echo '<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Rota calculator</title><meta http-equiv="refresh" content="0; url=web/"><a href="web/">Rota calculator</a></html>' > _site/index.html
+          find _site -type f | sort
+      - uses: actions/upload-pages-artifact@v5
+
+      - name: Publish nothing that fails the tests
+        # "deploy" waits for this job.  Last, so that the tests leave nothing
+        # of their own in the site.
+        run: |
+          python -m pip install openpyxl
+          python tests/run.py -q
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
