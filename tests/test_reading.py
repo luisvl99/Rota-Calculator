@@ -73,6 +73,32 @@ class ReadingTheDoctors(unittest.TestCase):
         h = R.Sheet(book(), "Junio 26")
         self.assertEqual([h.quota[r] for r in h.rows], [6] * 12)
 
+    def test_the_quota_column_can_be_after_the_days_with_another_title(self):
+        """Names in column A left no room for the quota on their left, and a
+        'Nº preferencia' column after the days was not read: everybody got 0."""
+        for title in ("Nº preferencia", "Turnos", "Número", "Preferencias",
+                      "Shifts"):
+            wb = book(col1=2)                  # names in A, days from B
+            ws = wb["Junio 26"]
+            # nearer, but PREFESTIVOS is a kind of day, not 'preferencias'
+            ws.cell(row=common.DAY_ROW, column=col(31, 2)).value = "PREFESTIVOS"
+            ws.cell(row=common.DAY_ROW, column=col(32, 2)).value = title
+            for i in range(12):
+                ws.cell(row=row(i), column=col(31, 2)).value = 1
+                ws.cell(row=row(i), column=col(32, 2)).value = 6 + i % 2
+            h = R.Sheet(wb, "Junio 26")
+            self.assertEqual([h.quota[r] for r in h.rows], [6, 7] * 6, title)
+        # and the auditor reads the same column, by itself
+        h, pr = common.problem(wb)
+        R.write_rota(h, pr, common.solve(pr), {}, {}, write_summary=False)
+        with common.saved(wb) as path:
+            code, text = common.audit(path)
+            self.assertEqual(code, 0, text)
+            ws.cell(row=row(0), column=col(32, 2)).value = 7
+            wb.save(path)
+            code, text = common.audit(path)
+        self.assertIn("QUOTA: Doctor 01 does 6 shifts and is due 7", text)
+
     def test_an_empty_quota_is_not_a_silent_zero(self):
         wb = book()
         wb["Junio 26"].cell(row=row(0), column=common.COL_DAY_1 - 2).value = None

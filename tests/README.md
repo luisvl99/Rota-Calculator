@@ -110,7 +110,8 @@ where the day numbers are, what colour each cell is, and what colour the text of
 each `1` is. If this is read wrong, nothing else matters.
 
 - **The grid locates itself**: the row of day numbers, the names column to its
-  left and the quota column before that. A sheet that is not a month (a cover
+  left and the quota column before that, or wherever a column titled TURNOS,
+  NÚMERO or PREFERENCIA(S) is, before the names or after the days. A sheet that is not a month (a cover
   page, a summary) is rejected, and the history skips it instead of blowing up.
 - **The doctors**: the list stops at the first totals row (`TOTAL GUARDIAS MES`
   too, not just `TOTAL`), two rows with the same name are a hard error — the

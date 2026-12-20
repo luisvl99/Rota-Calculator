@@ -19,7 +19,8 @@ On the sheet for the month in question:
         - no colour      = that day makes no difference to them
 
   * In the COLUMN TO THE LEFT of the names, the number of shifts each person
-    is due that month.
+    is due that month.  It can also go after the last day, if its title says
+    TURNOS, NUMERO or PREFERENCIAS (for instance "Nº preferencia").
 
   * If a shift has already been agreed with somebody, write the 1 in their box
     and put it in GREEN TEXT.  Those NEVER move: not when touching up the

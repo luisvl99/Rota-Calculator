@@ -520,8 +520,9 @@ class Files(Bridge):
                           (2026, 8, True, 27)])
         self.assertIn("'Agosto' was read as August 2026", " ".join(out["notes"]))
         june, _, august = out["months"]
-        # no quotas in June: what each one did
-        self.assertEqual(sum(p["shifts"] for p in june["people"]), 98)
+        # June's shifts are in its "Preferencias" column, after the days; the
+        # 6 people with none there get what they did (16)
+        self.assertEqual(sum(p["shifts"] for p in june["people"]), 78 + 16)
         self.assertEqual(sum(len(p["must"]) for p in august["people"]), 7)
         # the two shifts in red: the person cannot do that day any more
         self.assertEqual(len(self.ask("check", dict(august, earlier=[]))["broken"]), 2)

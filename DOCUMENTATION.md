@@ -38,6 +38,7 @@ out of `Options.txt` is understood in both languages:
 | Weekday letter row | `L M X J V S D`, plus `MO TU WE TH FR SA SU` |
 | Row that closes the doctor list | `TOTAL`, `TOTALES`, `DEBERÍA`, `SUMA`, `SUGERENCIAS`, `SHOULD`, `SUM`, `SUGGESTIONS` (as whole words) |
 | The `Should` row | `Debería` or `Should` |
+| Title of the quota column | `TURNOS`, `NÚMERO`, `PREFERENCIA(S)`, `SHIFTS` (as whole words: `Nº preferencia` is one, `PREFESTIVOS` is not) |
 | Block column headers | `LMX`, `J`, `V`, `S-D`, `PREFESTIVO`, `FESTIVO` and the English forms (`HEADER_ALIASES`) |
 | `Options.txt` keys | `MES`/`MONTH`, `CALIDAD`/`QUALITY`, … (`OPTION_ALIASES`) |
 | `Options.txt` values | `SÍ`/`YES`, `AUTOMÁTICO`/`AUTOMATIC`, `MÁXIMA`/`MAXIMUM`, … |
@@ -142,7 +143,7 @@ in September, October and whatever comes next.
 |---|---|
 | Day grid | Looks for the row with consecutive `1, 2, 3, …` (28 or more) |
 | Names | The column immediately left of day 1 |
-| Monthly quota | The column left of the names |
+| Monthly quota | The nearest column titled `TURNOS`, `NÚMERO`, `PREFERENCIA(S)` or `SHIFTS` (in the day-number row or the letter row), first left of the names, then right of the last day. With no such title, the column left of the names. `verify.py` finds it the same way, with its own code |
 | Days of the week | The letter row `L M X J V S D` above the numbers, checked against the real date when the sheet name gives the month and year. If the row does not exist (as in Junio), it works them out from the real date |
 | Doctors | Rows downwards until the first whose label **begins with the word** `TOTAL`, `DEBERÍA`, `SUMA`, `SUGERENCIAS`, `SHOULD`, `SUM` or `SUGGESTIONS` (tolerates 3 blank rows) |
 | Block columns | Reads the headers, in the day-number row or the letter row above it. A title over a table says which is which (`ESTE MES` / `THIS MONTH`, `HASTA AHORA` / `SO FAR`); untitled tables go in column order, *THIS MONTH* first |
@@ -736,7 +737,7 @@ section `1. CONFIGURATION`:
 ## 8. For next month
 
 1. Duplicate the sheet, put in the letters `L M X J V S D` and the day numbers.
-2. Paint the colours and the quotas in the left-hand column.
+2. Paint the colours and fill in the quotas.
 3. Paint the holidays red in the letter row.
 4. **If the sheet you copied from had a `Should` row, decide what to do with
    it**: either adjust it to this month or delete it. If you leave it as it was,

@@ -171,7 +171,7 @@ This is the actual API. Nothing is hard-coded — the layout is detected.
 | Day numbers | A row of `1, 2, 3, …` (28+ consecutive cells) |
 | Weekday letters | `L M X J V S D` (or `Mo Tu We Th Fr Sa Su`, as in the examples) in the row above the numbers (optional; otherwise derived from the sheet name) |
 | Names | The column immediately left of day 1 |
-| Shifts owed | The column left of the names |
+| Shifts owed | The column left of the names, or one titled `Turnos`, `Número` or `Preferencias` before the names or after the last day |
 | Cannot work | Cell filled **any colour except green** |
 | Would like to work | Cell filled **green** — a preference, never a guarantee |
 | Public holiday | The day's cell in the weekday-letter row filled **red**. The day before becomes a pre-holiday automatically |

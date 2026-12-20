@@ -516,6 +516,9 @@ def is_green(rgb):
 STOP_LABELS = {"total guardia", "total guardias", "deberia", "debería", "total",
                "totales", "suma", "sugerencia", "sugerencias", "should", "sum",
                "suggestion", "suggestions", "total shift", "total shifts"}
+# Titles of the column with each person's number of shifts ("Nº preferencia",
+# "Número de turnos").  Whole words, so PREFESTIVOS is not one of them.
+QUOTA_TITLES = ("turnos", "numero", "preferencia", "preferencias", "shifts")
 # The labels of the row with the per-day totals, which the program fills in.
 TOTAL_LABELS = ("total guardia", "total guardias", "total shift", "total shifts")
 
@@ -643,13 +646,28 @@ class Sheet:
                 "left: one for the names and, before it, one for each person's "
                 "number of shifts." % self.name)
         self.name_col = self.col_day1 - 1
-        self.quota_col = self.col_day1 - 2
+        self.quota_col = self._find_quota_col()
+
+    def _find_quota_col(self):
+        """The column with each person's number of shifts: the nearest one
+        titled TURNOS, NÚMERO, PREFERENCIA(S) or SHIFTS, in the day row or the
+        one above, first left of the names and then right of the last day.
+        With no title, the column just left of the names (0 if there is
+        none)."""
+        ws = self.ws
+        for c in [*range(self.name_col - 1, 0, -1),
+                  *range(self.col_of(self.n_days) + 1, ws.max_column + 1)]:
+            for r in (self.day_row - 1, self.day_row):
+                v = ws.cell(row=r, column=c).value if r >= 1 else None
+                if isinstance(v, str) and _has_words(v, QUOTA_TITLES):
+                    return c
+        return self.col_day1 - 2
 
     def col_of(self, day):
         return self.col_day1 + day - 1
 
     def _read_doctors(self):
-        """Doctor rows + monthly quota (the column left of the name)."""
+        """Doctor rows + monthly quota (see _find_quota_col)."""
         ws = self.ws
         self.rows, self.names, self.quota = [], {}, {}
         r = self.day_row + 1
@@ -1169,8 +1187,7 @@ class Problem:
             c = sheet.quota[r]
             if c is None:
                 self.warnings.append(
-                    "%s has no number of shifts in the left-hand column; "
-                    "assuming 0." % sheet.names[r])
+                    "%s has no number of shifts; assuming 0." % sheet.names[r])
                 c = 0
             self.req.append(c)
 
@@ -1414,8 +1431,8 @@ class Problem:
                     # separate days it is the colours, and there is no fixing it
                     about_gap=(len(self.avail_l[i]) >= self.req[i]))
             if self.req[i] < 0:
-                err("IMPOSSIBLE: %s has %d shifts in the left-hand column; that "
-                    "cannot be a negative number." % (self.names[i], self.req[i]))
+                err("IMPOSSIBLE: %s has %d shifts; that cannot be a negative "
+                    "number." % (self.names[i], self.req[i]))
             if len(self.fixed[i]) > self.req[i]:
                 err("IMPOSSIBLE: %s has %d hand-written ones but is only due "
                     "%d shifts." % (self.names[i], len(self.fixed[i]), self.req[i]))

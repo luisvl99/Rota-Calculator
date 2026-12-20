@@ -122,8 +122,7 @@ IN_SPANISH = {
     "IMPOSSIBLE: %s needs %d shifts but at most %d fit (free days: %s)":
         "{0} necesita {1} turnos, pero el máximo posible es {2} (días "
         "disponibles: {3:t})",
-    "IMPOSSIBLE: %s has %d shifts in the left-hand column; that cannot be a "
-    "negative number.":
+    "IMPOSSIBLE: %s has %d shifts; that cannot be a negative number.":
         "{0} tiene {1} turnos, y no puede ser un número negativo.",
     "IMPOSSIBLE: %s has %d hand-written ones but is only due %d shifts.":
         "{0} tiene {1} turnos fijos, pero solo le tocan {2} turnos.",
@@ -163,7 +162,7 @@ IN_SPANISH = {
     "Fix it by removing one of those ones on day %d.":
         "Para arreglarlo, quita uno de esos turnos fijos del día {0}.",
     # Problem: warnings
-    "%s has no number of shifts in the left-hand column; assuming 0.":
+    "%s has no number of shifts; assuming 0.":
         "{0} no tiene número de turnos; se cuenta como 0.",
     "%s has a hand-written 1 on day %d over a coloured cell; the 1 wins (hard "
     "constraint 4).":

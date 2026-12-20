@@ -53,6 +53,10 @@ THEME = {0: "FFFFFF", 1: "000000", 2: "E7E6E6", 3: "44546A", 4: "4472C4",
 CLOSERS = {"TOTAL", "TOTALES", "DEBERÍA", "DEBERIA", "SUMA", "SUGERENCIA",
            "SUGERENCIAS", "SHOULD", "SUM", "SUGGESTION", "SUGGESTIONS"}
 SHOULD_LABELS = {"DEBERÍA", "DEBERIA", "SHOULD"}
+# Words that title the column with each doctor's number of shifts, such as
+# "Nº preferencia".  A whole word has to be one of them: PREFESTIVOS is not.
+QUOTA_WORDS = {"TURNOS", "NUMERO", "NÚMERO", "PREFERENCIA", "PREFERENCIAS",
+               "SHIFTS"}
 
 NORMAL_GAP = 3
 
@@ -174,6 +178,27 @@ def read_rows(ws, row, col1):
         rows.append((r, t))
         r += 1
     return rows
+
+
+def quota_column(ws, row, col1, n):
+    """Column of the number of shifts: the nearest one whose title (in the day
+    row or the row above) has a word of QUOTA_WORDS, looking first left of the
+    names and then right of the last day.  With none, the column left of the
+    names, which is 0 when there is no such column."""
+    left = list(range(col1 - 2, 0, -1))
+    right = list(range(col1 + n, (ws.max_column or 0) + 1))
+    for c in left + right:
+        for r in (row - 1, row):
+            if r < 1:
+                continue
+            v = ws.cell(row=r, column=c).value
+            if not isinstance(v, str):
+                continue
+            words = "".join(ch if ch.isalnum() else " "
+                            for ch in v.upper()).split()
+            if QUOTA_WORDS & set(words):
+                return c
+    return col1 - 2
 
 
 def read_should(ws, row, col1, n):
@@ -321,6 +346,7 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
         seen[name] = r
 
     assigned, quota, free, green = {}, {}, {}, {}
+    qcol = quota_column(ws, row, col1, n)
     for r, name in rows:
         ds, fr, gr = set(), set(), set()
         for d in range(1, n + 1):
@@ -333,7 +359,7 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
             if is_green(col):
                 gr.add(d)
         assigned[name], free[name], green[name] = ds, fr, gr
-        q = ws.cell(row=r, column=col1 - 2).value if col1 - 2 >= 1 else None
+        q = ws.cell(row=r, column=qcol).value if qcol >= 1 else None
         quota[name] = (int(q) if isinstance(q, (int, float))
                        and not isinstance(q, bool) else None)
 
@@ -374,8 +400,8 @@ def main(path, target_sheet, minimum=2, maximum=3, gap=NORMAL_GAP):
     # ---- 3. quota ----------------------------------------------------------
     for _, name in rows:
         if quota[name] is None:
-            notes.append("%s has no number of shifts in the left-hand column: I "
-                         "cannot check their quota" % name)
+            notes.append("%s has no number of shifts: I cannot check their "
+                         "quota" % name)
         elif len(assigned[name]) != quota[name]:
             failures.append("QUOTA: %s does %d shifts and is due %d"
                             % (name, len(assigned[name]), quota[name]))
