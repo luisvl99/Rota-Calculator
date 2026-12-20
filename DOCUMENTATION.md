@@ -819,8 +819,8 @@ work: browsers refuse to run `worker.js` that way.
 - **Open file** reads those files and a department's own workbook. Tabs with no
   row of day numbers are skipped; a month that cannot be read is left out and
   the page says why. If the tab's name lacks the month or the year, they are
-  worked out from the weekday letters, and the page says which ones it took. The
-  'Should' row is not used.
+  worked out from the weekday letters, and the page says which ones it took. A
+  'Should' row fills in the row "People needed".
 - **The rota on screen is always judged, never believed.** The page runs
   `rota.verify` on it after every change, and on one that comes from a file, and
   says what it breaks. A change that breaks nothing needs nothing done.
@@ -853,3 +853,9 @@ work: browsers refuse to run `worker.js` that way.
   them does not touch the rota on screen, only the next one made.
 - People per day can be any range there, one for weekdays and one for weekends
   and holidays, through the pairs `COVERAGE_BY_BLOCK` accepts.
+- **One day can ask for its own number.** The row "People needed", under the
+  people, shows each day's rule faintly; a number typed there is exactly how many
+  work that day (0 too), whatever the rule says. `bridge.py` writes those numbers
+  as the sheet's `Should` row (section 5), so `rota.py` pins them, a saved file
+  keeps them, and the `.bat` and `verify.py` read them too. They stay with their
+  month: "Add …" starts the next one without any.

@@ -91,6 +91,10 @@ tbody .day:focus-visible { outline-offset: -3px; }
 .on.off { background: var(--bad); color: var(--bg); }
 .moved { outline: 3px solid var(--warn); outline-offset: -3px; }
 .moved:not(.on) { outline-style: dashed; outline-width: 2px; outline-offset: -2px; }
+tfoot input { padding: 0 !important; text-align: center; appearance: textfield; background: transparent !important; }
+tfoot input::placeholder { font-size: 12px; letter-spacing: -0.5px; }
+tfoot input::-webkit-inner-spin-button { appearance: none; }
+tfoot input:not(:placeholder-shown) { color: var(--ink); font-weight: 700; box-shadow: inset 0 0 0 2px var(--shift); }
 .drop { min-height: 30px; border: 0; padding: 0 10px; color: var(--soft); }
 .drop:hover { color: var(--bad); }
 #brushes label { border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px 5px 8px; cursor: pointer; }
@@ -114,7 +118,7 @@ progress { accent-color: var(--shift); width: 160px; }
 @media print {
   @page { size: landscape; margin: 10mm; }
   :root { color-scheme: light; }
-  header, #months, #news, #rules, #brushes, details, .hint, .under, #bar, .drop { display: none !important; }
+  header, #months, #news, #rules, #brushes, details, .hint, .under, #bar, .drop, .need { display: none !important; }
   #paper { display: block; font-size: 20px; margin: 0 0 8px; }
   main { padding: 0; }
   .scroll { overflow: visible; }
@@ -187,7 +191,8 @@ progress { accent-color: var(--shift); width: 160px; }
       <label><input type="radio" name="brush" value=""> <span class="key"></span> Clear</label>
     </fieldset>
     <p class="hint">Click or drag across the days to paint them. Click a day number to make it a holiday.
-      On the keyboard, move with the arrows and press ×, +, 1 or Delete.</p>
+      On the keyboard, move with the arrows and press ×, +, 1 or Delete.
+      If a day needs other than the usual number of people, type it in the row People needed.</p>
 
     <div class="scroll"><table id="grid" role="grid" aria-label="People and days"></table></div>
     <div class="under">
@@ -272,7 +277,7 @@ const ES = {
   "Would like to": "Le gustaría",
   "Must work": "Turno fijo",
   "Clear": "Borrar",
-  "Click or drag across the days to paint them. Click a day number to make it a holiday. On the keyboard, move with the arrows and press ×, +, 1 or Delete.": "Haz clic en los días, o arrastra sobre ellos, para pintarlos. Haz clic en el número de un día para marcarlo como festivo. Con el teclado, muévete con las flechas y pulsa ×, +, 1 o Supr.",
+  "Click or drag across the days to paint them. Click a day number to make it a holiday. On the keyboard, move with the arrows and press ×, +, 1 or Delete. If a day needs other than the usual number of people, type it in the row People needed.": "Haz clic en los días, o arrastra sobre ellos, para pintarlos. Haz clic en el número de un día para marcarlo como festivo. Con el teclado, muévete con las flechas y pulsa ×, +, 1 o Supr. Si un día necesita otro número de personas que el de siempre, escríbelo en la fila Personas necesarias.",
   "People and days": "Personas y días",
   "Add person": "Añadir persona",
   "Show me an example": "Ver un ejemplo",
@@ -335,7 +340,7 @@ soon.setDate(1); soon.setMonth(soon.getMonth() + 1);
 // gets.  `unsaved`: is there anything no file has yet?
 const month = (rest = {}) => ({
   year: soon.getFullYear(), month: soon.getMonth() + 1, holidays: [], eves: true,
-  next_holiday: false, weekday: [2, 3], special: [3, 3], gap: 3, relax: true,
+  next_holiday: false, weekday: [2, 3], special: [3, 3], need: {}, gap: 3, relax: true,
   wishes: "NORMAL", quality: "NORMAL",
   made: false, updated: false, people: [], ...rest });
 const fresh = (months = [month()]) => ({ version: 1, at: months.length - 1, unsaved: false, months });
@@ -419,11 +424,25 @@ function build() {
         return td;
       }));
   });
-  const foot = el("tr", {}, el("th", { className: "who", scope: "row" }, L("People each day", "Personas cada día")), el("td"),
+  const needed = el("tr", { className: "need" }, el("th", { className: "who", scope: "row",
+      title: L("Empty: the rule for weekdays or weekends decides", "Vacío: decide la regla de entre semana o de fin de semana") },
+      L("People needed", "Personas necesarias")), el("td"),
+    ...all.map(d => {
+      const [low, high] = (rest(d) ? s.special : s.weekday).map(x => x ?? "?");
+      const box = el("input", { type: "number", min: 0, value: s.need[d] ?? "",
+        placeholder: low === high ? String(low) : `${low}–${high}`,
+        "aria-label": `${L("People needed", "Personas necesarias")}, ${DAYS[weekday(d)]} ${d}` });
+      box.oninput = () => {
+        const x = number(box);
+        if (x === null) delete s.need[d]; else s.need[d] = x;
+        changed();
+      };
+      return el("td", { className: rest(d) ? "rest" : "" }, box);
+    }));
+  const foot = el("tr", { hidden: !s.made }, el("th", { className: "who", scope: "row" }, L("People each day", "Personas cada día")), el("td"),
     ...all.map(d => el("td", { className: rest(d) ? "rest" : "" },
       s.made ? String(s.people.filter(p => p.days?.includes(d)).length) : "")));
-  $("grid").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows),
-                            el("tfoot", { hidden: !s.made }, foot));
+  $("grid").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows), el("tfoot", {}, needed, foot));
   $("example").hidden = s.people.length > 0 || book.months.length > 1;
   $("drop").hidden = book.months.length < 2;
   const heading = L(`Rota, ${title(s)}`, `Cuadrante, ${title(s)}`);

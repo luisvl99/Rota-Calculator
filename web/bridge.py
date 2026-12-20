@@ -21,6 +21,8 @@ A month, as the page sends it and as `open_file` gives it back:
      "next_holiday": false,        is the 1st of next month a holiday?
      "weekday": [2, 3],            fewest and most people on a normal day
      "special": [3, 3],            same for weekends and holidays (and eves)
+     "need": {"5": 4},             exactly this many people on these days,
+                                   whatever the two above say (JSON keys are text)
      "gap": 3,                     days from one shift to the next, at least
      "relax": true,                allow less if there is no other way
      "wishes": "NORMAL",           how much they count (rota.GREEN_LEVELS)
@@ -59,8 +61,8 @@ import rota
 LETTERS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 GREEN, RED, YELLOW = "FF00B050", "FFFF0000", "FFFFFF00"
 BEFORE = tuple(rota.BLOCKS) + ("OTHER",)
-DEFAULTS = {"weekday": [2, 3], "special": [3, 3], "gap": 3, "relax": True,
-            "eves": True, "next_holiday": False, "wishes": "NORMAL",
+DEFAULTS = {"weekday": [2, 3], "special": [3, 3], "need": {}, "gap": 3,
+            "relax": True, "eves": True, "next_holiday": False, "wishes": "NORMAL",
             "quality": "NORMAL"}
 
 
@@ -239,6 +241,11 @@ IN_SPANISH = {
         "La hoja '{0}' tiene una tabla {1:t}, y a la tabla {2:t} de al lado le "
         "falta: {3:t}. Añade esas columnas o quita la tabla {4:t}: {5:t} sin "
         "ella se lee como los totales anteriores a este mes.",
+    # Sheet.should_row_values, on opening a file
+    "In sheet '%s', cell %s of the 'Should' row (day %d)":
+        "En la hoja '{0}', la celda {1} de la fila 'Debería' (día {2})",
+    "%s asks for %d doctors, but the sheet only has %d.":
+        "{0:t} pide {1} personas, pero la hoja solo tiene {2}.",
     "In sheet '%s', cell %s of the %s table (%s, %s)":
         "En la hoja '{0}', la celda {1} de la tabla {2:t} ({3}, {4:t})",
     "%s holds a formula, %s. I cannot work formulas out: type the number of %s "
@@ -280,6 +287,7 @@ _AS_PATTERN = [(re.compile(re.sub(r"%\d*([sd])", lambda m: "(.*)"
                for english, spanish in IN_SPANISH.items()]
 TERMS = {                                  # what can be in a gap
     "none": "ninguno", "shifts": "turnos", "SO FAR (HASTA AHORA)": "HASTA AHORA",
+    "doctors for that day": "personas de ese día",
     "THIS MONTH (ESTE MES)": "ESTE MES", "M-T-W": "L-M-X", "S-S": "S-D",
     "Pre-holiday": "Prefestivo", "Holiday": "Festivo", "Monday": "lunes",
     "Tuesday": "martes", "Wednesday": "miércoles", "Thursday": "jueves",
@@ -378,6 +386,13 @@ def _name_mistakes(people):
     return out
 
 
+def _need(m):
+    """{day: people} of the days in the month.  A month changed to a shorter
+    one may keep a few beyond its end."""
+    n = calendar.monthrange(m["year"], m["month"])[1]
+    return {int(d): x for d, x in m.get("need", {}).items() if int(d) <= n}
+
+
 def _counted(m, first):
     """Who matters in a month already past: those with shifts, or with totals
     from before it if it is the first month."""
@@ -400,6 +415,13 @@ def _mistakes(m):
                 "People a day on %s: write two whole numbers, the smaller one "
                 "first." % what, "Personas al día %s: escribe dos números "
                 "enteros, el menor primero." % que))
+    for d, x in sorted(_need(m).items()):
+        if not _whole(x, 0, len(m["people"])):
+            out.append(_both(
+                "Day %d: write how many people work it, from 0 to %d, or leave "
+                "it empty." % (d, len(m["people"])), "Día %d: escribe cuántas "
+                "personas trabajan, de 0 a %d, o déjalo vacío."
+                % (d, len(m["people"]))))
     out += _name_mistakes(m["people"])
     for p in m["people"]:
         if _clean(p["name"]) and not _whole(p["shifts"], 0, n):
@@ -451,6 +473,13 @@ def _write(wb, m, solved, first, spanish=False):
                 # the workbook's own code: green is agreed, red cannot any more
                 if d in p["must"] or d in p["off"]:
                     c.font = Font(color=GREEN if d in p["must"] else RED)
+    if _need(m):
+        # rota.py's own 'Should' row: it ends the list of people, and pins the
+        # number of people of each day it has
+        r = len(m["people"]) + 3
+        ws.cell(r, 2, "Debería" if spanish else "Should")
+        for d, x in _need(m).items():
+            ws.cell(r, d + 2, x)
     if first and any(p["before"] for p in m["people"]):
         ws.cell(1, n + 4, "HASTA AHORA" if spanish else "SO FAR")
         for k, title in enumerate(
@@ -543,7 +572,9 @@ def _check(m):
         errors = pr.check()
         if not errors or not all(e.about_gap for e in errors):
             break
-    notes = [_say(w) for w in pr.warnings]
+    # rota.py's notes about its 'Should' row are for whoever copied a sheet
+    # with one: here the numbers were typed for this month
+    notes = [_say(w) for w in pr.warnings if "'Should' row" not in w]
     if not errors and gap < m["gap"]:
         notes.append(_both("There is no rota with that much rest between "
                            "shifts, so some will be closer together.",
@@ -668,7 +699,7 @@ def _save(months, spanish):
         for d in range(1, n + 1):
             ws.column_dimensions[ws.cell(2, d + 2).column_letter].width = 4
         if m["made"]:
-            r = len(m["people"]) + 3
+            r = len(m["people"]) + 3 + bool(_need(m))
             ws.cell(r, 2, word("TOTAL SHIFTS"))
             for d in range(1, n + 1):
                 ws.cell(r, d + 2, sum(d in p["days"] for p in m["people"]))
@@ -758,8 +789,9 @@ def _dated(wb, name, filename, last, today):
                                               + f[1] - month)), True
 
 
-def _month_from(sheet, when, rules, is_last):
-    """The sheet as the page's own data."""
+def _month_from(sheet, when, rules, is_last, notes):
+    """The sheet as the page's own data.  What could not be read goes in
+    `notes`."""
     quota = [sheet.quota[r] for r in sheet.rows]
     ones = [sheet.fixed[r] for r in sheet.rows]
     loose = any(sheet.fixed[r] - sheet.agreed[r] for r in sheet.rows)
@@ -770,6 +802,15 @@ def _month_from(sheet, when, rules, is_last):
     # Past months count as finished: what they did is what counts.
     m["made"] = full or (loose and not is_last)
     m.update(rules or {})
+    try:
+        m["need"] = {str(d): x for d, x in sheet.should_row_values().items()}
+    except ValueError as e:
+        why = _say(str(e))
+        notes.append(_both(
+            "The people needed each day in %s were left out: %s"
+            % (_title(m), why), "Las personas necesarias de cada día de %s se "
+            "han dejado fuera: %s" % (_in_spanish(m), SPANISH[why][:1].lower()
+                                       + SPANISH[why][1:])))
     m["people"] = []
     for r, q, x in zip(sheet.rows, quota, ones):
         veto = sheet.vetoes[r]
@@ -834,7 +875,7 @@ def _open(data, filename, today):
     for when in sorted(found):
         sheet, is_last = found[when], when == max(found)
         own = rules.get(sheet.name)
-        m = _month_from(sheet, when, own, is_last)
+        m = _month_from(sheet, when, own, is_last, notes)
         months.append(m)
         written = sum(len(p["must"]) for p in m["people"])
         if own is None and is_last and not m["made"] and written:
@@ -842,13 +883,6 @@ def _open(data, filename, today):
                 "%d shifts already written in %s are now 'Must work' days."
                 % (written, _title(m)), "Los turnos que ya estaban escritos en "
                 "%s (%d) ahora son turnos fijos." % (_in_spanish(m), written)))
-        if is_last and (sheet._find_row("deberia") or sheet._find_row("should")):
-            notes.append(_both(
-                "%s has a 'Should' row with the people for each day. This page "
-                "doesn't use it: set the people a day above." % _title(m),
-                "%s tiene una fila 'Debería' con las personas de cada día. Esta "
-                "página no la usa: pon arriba las personas al día."
-                % _in_spanish(m).capitalize()))
     try:
         start = rota.starting_totals(found[min(found)])
     except ValueError as e:

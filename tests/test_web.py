@@ -38,7 +38,8 @@ def person(name, shifts, off=(), like=(), must=(), days=(), before=None):
 def month(people, weekday=(1, 1), special=(1, 1), **kw):
     """November 2026 (30 days, starts on a Sunday) unless told otherwise."""
     m = {"year": 2026, "month": 11, "holidays": [], "eves": True,
-         "next_holiday": False, "weekday": list(weekday), "special": list(special), "gap": 3,
+         "next_holiday": False, "weekday": list(weekday), "special": list(special),
+         "need": {}, "gap": 3,
          "relax": True, "wishes": "NORMAL", "quality": "NORMAL",
          "made": any(p["days"] for p in people),
          "people": people, "earlier": []}
@@ -76,6 +77,8 @@ class Bridge(unittest.TestCase):
             special = (d in m["holidays"] or eve
                        or calendar.weekday(m["year"], m["month"], d) >= 5)
             low, high = m["special" if special else "weekday"]
+            if str(d) in m["need"]:
+                low = high = m["need"][str(d)]
             self.assertTrue(low <= sum(d in x for x in out["days"]) <= high, d)
 
 
@@ -110,6 +113,15 @@ class AMonthWithNoExcel(Bridge):
         # painted in a month of 31 days, then changed to February
         m = month([person("P%d" % i, 7, off=[31], must=[30] if not i else [])
                    for i in range(4)], month=2, holidays=[30])
+        self.assert_obeys(m, self.ask("make", m))
+
+    def test_a_day_with_its_own_number_of_people(self):
+        # Thursday 5 needs everybody but two, Friday 6 nobody, Saturday 7 one
+        m = month([person("P%d" % i, 10 - (i == 5)) for i in range(6)],
+                  weekday=(2, 2), special=(2, 2), gap=2,
+                  need={"5": 4, "6": 0, "7": 1})
+        out = self.ask("check", m)
+        self.assertEqual((out["low"], out["high"], out["notes"]), (59, 59, []))
         self.assert_obeys(m, self.ask("make", m))
 
     def test_the_rules_of_one_month_do_not_leak_into_the_next(self):
@@ -149,6 +161,15 @@ class WhatThePageSays(Bridge):
         self.assertIn("needs a number", self.problems([person("Ana", None)]))
         self.assertIn("People a day on weekdays", self.problems(
             [person("Ana", 5)], weekday=(3, 2)))
+
+    def test_people_needed_on_a_day(self):
+        two = [person("Ana", 3), person("Ben", 3)]
+        self.assertIn("Day 3: write how many people work it, from 0 to 2",
+                      self.problems(two, need={"3": 5}))
+        self.assertIn("Day 4:", self.problems(two, need={"4": 2.5}))
+        # one that asks for more than all the shifts there are
+        self.assertIn("Give somebody more shifts",
+                      self.problems(two, need={str(d): 2 for d in range(1, 5)}))
 
     def test_shifts_that_do_not_add_up(self):
         self.assertIn("20 shifts to share out", self.problems(
@@ -269,6 +290,18 @@ class AfterItIsMade(Bridge):
         self.assertEqual([sorted(x) for x in self.moved(m, out)],
                          [[29, 30], [29, 30], [], []])
         self.assertEqual(len(out["close"]), 2)
+
+    def test_a_day_that_needs_more_people_after_all(self):
+        m = self.ten()
+        day = next(d for d in range(2, 30) if calendar.weekday(2026, 11, d) < 5
+                   and sum(d in p["days"] for p in m["people"]) == 2)
+        m["need"] = {str(day): 5}
+        self.assertEqual(self.ask("check", m)["broken"], [
+            "The rules ask for another number of people on these days: %d" % day])
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        self.assertEqual(sum(day in d for d in out["days"]), 5)
+        self.assertLessEqual(sum(map(len, self.moved(m, out))), 10)
 
     def test_a_change_that_breaks_nothing_needs_nothing(self):
         m = self.ten()
@@ -416,6 +449,7 @@ class Files(Bridge):
                         weekday=(0, 1), special=(0, 2), eves=False, **OCTOBER)
         november = month([person("José Núñez", 3, off=[5, 6], must=[20]),
                           person("=1+1", None)], holidays=[2, 30], gap=2,
+                         need={"2": 2, "29": 0},
                          relax=False, next_holiday=True, wishes="HIGH",
                          quality="FAST")
         for m in (october, november):
@@ -447,8 +481,11 @@ class Files(Bridge):
         self.assertEqual(self.open(self.save(m))["months"], [m])
 
     def test_the_auditor_and_the_bat_take_a_saved_file(self):
+        # with a 'Should' row, which both read too, between the people and
+        # the totals
         m = month([person("P%02d" % i, 7, off=[i, i + 10]) for i in range(1, 11)],
-                  weekday=(2, 3), special=(2, 3), holidays=[12])
+                  weekday=(2, 3), special=(2, 3), holidays=[12],
+                  need={"5": 4, "7": 0})
         for p, days in zip(m["people"], self.ask("make", m)["days"]):
             p["days"] = days
         m["made"] = True
@@ -490,6 +527,21 @@ class Files(Bridge):
         self.assertEqual(len(self.ask("check", dict(august, earlier=[]))["broken"]), 2)
         self.assertEqual(sum(len(set(p["days"]) & set(p["off"]))
                              for p in august["people"]), 2)
+
+    def test_a_departments_should_row(self):
+        wb = common.book("Hoja1")
+        ws = wb["Hoja1"]
+        r = common.row(12)
+        ws.cell(r, common.COL_DAY_1 - 1, "Debería")
+        ws.cell(r, common.col(3), 4)
+        ws.cell(r, common.col(4), "0")
+        out = self.open(wb, "Junio.xlsx")
+        self.assertEqual(out["months"][0]["need"], {"3": 4, "4": 0})
+        ws.cell(r, common.col(5), "3 o 4")
+        out = self.open(wb, "Junio.xlsx")
+        self.assertEqual(out["months"][0]["need"], {})
+        self.assertIn("The people needed each day in June 2026 were left out: "
+                      "In sheet 'Hoja1', cell", " ".join(out["notes"]))
 
     def test_a_sheet_on_its_own_called_hoja1(self):
         wb = common.book("Hoja1", ones=[(0, 5), (1, 9)], agreed=[(2, 3)],
@@ -566,7 +618,8 @@ class InSpanish(Bridge):
             tree = ast.parse(f.read())
         # where the messages the page can show are written
         wanted = {"check", "verify", "tight_pairs", "starting_totals",
-                  "_count_in", "_read_doctors", "_check_letters"}
+                  "_count_in", "_read_doctors", "_check_letters",
+                  "should_row_values"}
         there = set()
         for f in ast.walk(tree):
             if isinstance(f, ast.FunctionDef):
