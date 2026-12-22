@@ -44,6 +44,7 @@ import argparse
 import calendar
 import colorsys
 import datetime as _dt
+import functools
 import math
 import os
 import random
@@ -51,6 +52,7 @@ import re
 import shutil
 import sys
 import textwrap
+import xml.etree.ElementTree as ElementTree
 from collections import defaultdict, namedtuple
 
 try:
@@ -411,6 +413,28 @@ OFFICE_THEME = {
 FREE, GREEN, BLOCKED = "FREE", "GREEN", "BLOCKED"
 
 
+@functools.lru_cache(maxsize=4)
+def _theme_colours(xml):
+    """{index: 'RRGGBB'} of a workbook's own theme, over Office's: the orange
+    of Excel 2007-2010 has the index of today's green."""
+    out = dict(OFFICE_THEME)
+    try:
+        scheme = next(e for e in ElementTree.fromstring(xml).iter()
+                      if e.tag.endswith("}clrScheme"))
+        # the file has dark before light, and the indexes light before dark
+        for k, e in zip((1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11), scheme):
+            v = e[0].get("lastClr") or e[0].get("val")
+            if re.fullmatch("[0-9A-Fa-f]{6}", v or ""):
+                out[k] = v
+    except (ElementTree.ParseError, StopIteration, IndexError):
+        pass                               # no theme to read: Office's
+    return out
+
+
+def _theme_of(cell):
+    return _theme_colours(cell.parent.parent.loaded_theme or b"")
+
+
 def _apply_tint(rgb, tint):
     """Excel lightens/darkens a theme colour with a 'tint' between -1 and 1."""
     if not tint:
@@ -427,7 +451,7 @@ def _rgb(hexa):
     return tuple(int(hexa[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def _resolve_colour(col, none_label, theme_default):
+def _resolve_colour(col, none_label, theme_default, theme):
     """(rgb|None, label).  `none_label` is the label for "there is no colour"."""
     if col is None:
         return None, none_label
@@ -439,7 +463,7 @@ def _resolve_colour(col, none_label, theme_default):
         return _rgb(v), "#" + v
     if col.type == "theme":
         t = float(col.tint or 0.0)
-        rgb = _apply_tint(_rgb(OFFICE_THEME.get(col.theme, theme_default)), t)
+        rgb = _apply_tint(_rgb(theme.get(col.theme, theme_default)), t)
         return rgb, "theme%d" % col.theme + ("" if abs(t) < 0.005
                                              else " tint%+.2f" % t)
     if col.type == "indexed":
@@ -456,7 +480,7 @@ def cell_colour(cell):
     f = cell.fill
     if f is None or f.patternType is None:
         return None, "no fill"
-    return _resolve_colour(f.fgColor, "no fill", "FFFFFF")
+    return _resolve_colour(f.fgColor, "no fill", "FFFFFF", _theme_of(cell))
 
 
 def font_colour(cell):
@@ -467,7 +491,8 @@ def font_colour(cell):
     1, which is why themes have to be resolved here too.
     """
     f = cell.font
-    return _resolve_colour(f.color, None, "000000")[0] if f else None
+    return _resolve_colour(f.color, None, "000000", _theme_of(cell))[0] \
+        if f else None
 
 
 def _hsv(rgb):
@@ -477,13 +502,17 @@ def _hsv(rgb):
 
 
 def classify(rgb):
-    """FREE (no colour / white / very light grey), GREEN (preference) or BLOCKED."""
+    """FREE (no colour / white / light grey), GREEN (preference) or BLOCKED.
+
+    Excel's palest colours ("Lighter 80%") have a saturation of 5 to 15%, and
+    a grey has under 2%.  From 75 degrees on, so that Excel's olive green, at
+    79, is a green."""
     if rgb is None:
         return FREE
     h, s, v = _hsv(rgb)
-    if s < 0.12 and v > 0.75:           # white or light grey -> not a colour
+    if s < 0.02 and v > 0.75:           # white or light grey -> not a colour
         return FREE
-    if 80 <= h <= 175 and s >= 0.15 and v >= 0.15:
+    if 75 <= h <= 175 and s >= 0.02 and v >= 0.15:
         return GREEN
     return BLOCKED
 
@@ -581,15 +610,24 @@ def sheet_date(name):
         month = next((m for k, m in MONTHS_EN.items() if k in t), None)
     if month is None:
         return None
-    m = re.search(r"(\d{2,4})", t)
-    if m:
-        y = int(m.group(1))
+    # "08 Agosto 2026" starts with the month's number, not with the year: four
+    # digits first, then two after the month's name, then two before it.
+    y = re.search(r"(?<!\d)(\d{4})(?!\d)", t) \
+        or re.search(r"[a-z]\D*(?<!\d)(\d{2})(?!\d)", t) \
+        or re.search(r"(?<!\d)(?!%02d)(\d{2})(?!\d)" % month, t)
+    if y:
+        y = int(y.group(1))
         y += 2000 if y < 100 else 0
     else:
         # A sheet called just "Agosto" does not say the year; take it from
         # Options.txt.
         y = DEFAULT_YEAR
     return (y, month) if y else None
+
+
+def _is_one(v):
+    """Is it a shift?  A 1 typed in a cell with text format is one too."""
+    return v == 1 or (isinstance(v, str) and v.strip() == "1")
 
 
 class NotAMonth(ValueError):
@@ -653,13 +691,16 @@ class Sheet:
         titled TURNOS, NÚMERO, PREFERENCIA(S) or SHIFTS, in the day row or the
         one above, first left of the names and then right of the last day.
         With no title, the column just left of the names (0 if there is
-        none)."""
+        none).  Right of the days there are also totals, and "TURNOS ESTE MES"
+        or "TOTAL TURNOS" is not what each person is due."""
         ws = self.ws
         for c in [*range(self.name_col - 1, 0, -1),
                   *range(self.col_of(self.n_days) + 1, ws.max_column + 1)]:
             for r in (self.day_row - 1, self.day_row):
                 v = ws.cell(row=r, column=c).value if r >= 1 else None
-                if isinstance(v, str) and _has_words(v, QUOTA_TITLES):
+                if (isinstance(v, str) and _has_words(v, QUOTA_TITLES)
+                        and (c < self.name_col or not _has_words(
+                            v, ("total",) + SO_FAR_TITLES + MONTH_TITLES))):
                     return c
         return self.col_day1 - 2
 
@@ -688,8 +729,11 @@ class Sheet:
             self.names[r] = str(v).strip()
             q = ws.cell(row=r, column=self.quota_col).value \
                 if self.quota_col >= 1 else None
+            if isinstance(q, str) and re.fullmatch(r"\s*\d+\s*", q):
+                q = int(q)                 # a number typed as text
             self.quota[r] = (int(q) if isinstance(q, (int, float))
-                             and not isinstance(q, bool) else None)
+                             and not isinstance(q, bool)
+                             and float(q).is_integer() else None)
             r += 1
         if not self.rows:
             raise ValueError("I cannot find any doctors in sheet '%s'" % self.name)
@@ -837,16 +881,25 @@ class Sheet:
         self.agreed = {}
         self.odd_reds = []
         self.palette = defaultdict(lambda: [0, None])
+        # Of a merged range only the first cell has the colour: a holiday merged
+        # over a week ruled out just its first day.
+        first = {}
+        for m in self.ws.merged_cells.ranges:
+            for r in self.rows:
+                if m.min_row <= r <= m.max_row:
+                    for d in range(1, self.n_days + 1):
+                        if m.min_col <= self.col_of(d) <= m.max_col:
+                            first[r, d] = self.ws.cell(m.min_row, m.min_col)
         for r in self.rows:
             st, fx, vt, ag = {}, set(), set(), set()
             for d in range(1, self.n_days + 1):
                 c = self.ws.cell(row=r, column=self.col_of(d))
-                rgb, label = cell_colour(c)
+                rgb, label = cell_colour(first.get((r, d), c))
                 k = classify(rgb)
                 st[d] = k
                 self.palette[label][0] += 1
                 self.palette[label][1] = k
-                if c.value == 1:
+                if _is_one(c.value):
                     fx.add(d)
                     # The FONT COLOUR of the 1 says where it came from:
                     #   RED   = veto, that person cannot do that day after all
@@ -869,7 +922,8 @@ class Sheet:
         out = {}
         for r in self.rows:
             out[r] = {d for d in range(1, self.n_days + 1)
-                      if self.ws.cell(row=r, column=self.col_of(d)).value == 1}
+                      if _is_one(self.ws.cell(row=r,
+                                              column=self.col_of(d)).value)}
         return out
 
     def should_row_values(self):
@@ -2157,7 +2211,7 @@ def write_rota(sheet, pr, days, hist, histT, write_summary=True,
                     c.font = f
             if now:
                 c.value = 1
-            elif c.value == 1:
+            elif _is_one(c.value):
                 c.value = None
 
     if not write_summary:

@@ -143,7 +143,7 @@ in September, October and whatever comes next.
 |---|---|
 | Day grid | Looks for the row with consecutive `1, 2, 3, …` (28 or more) |
 | Names | The column immediately left of day 1 |
-| Monthly quota | The nearest column titled `TURNOS`, `NÚMERO`, `PREFERENCIA(S)` or `SHIFTS` (in the day-number row or the letter row), first left of the names, then right of the last day. With no such title, the column left of the names. `verify.py` finds it the same way, with its own code |
+| Monthly quota | The nearest column titled `TURNOS`, `NÚMERO`, `PREFERENCIA(S)` or `SHIFTS` (in the day-number row or the letter row), first left of the names, then right of the last day (there, not one that also says `TOTAL`, `ESTE MES` or `HASTA AHORA`: those are totals). With no such title, the column left of the names. `verify.py` finds it with its own code, which does not skip the totals |
 | Days of the week | The letter row `L M X J V S D` above the numbers, checked against the real date when the sheet name gives the month and year. If the row does not exist (as in Junio), it works them out from the real date |
 | Doctors | Rows downwards until the first whose label **begins with the word** `TOTAL`, `DEBERÍA`, `SUMA`, `SUGERENCIAS`, `SHOULD`, `SUM` or `SUGGESTIONS` (tolerates 3 blank rows) |
 | Block columns | Reads the headers, in the day-number row or the letter row above it. A title over a table says which is which (`ESTE MES` / `THIS MONTH`, `HASTA AHORA` / `SO FAR`); untitled tables go in column order, *THIS MONTH* first |
@@ -182,11 +182,13 @@ itself, and a number written over it would replace it for good.
 ### The colours
 
 Excel stores a fill in three different ways — direct RGB, theme colour with a
-*tint*, or indexed colour. The script resolves all three to a real RGB and then
+*tint*, or indexed colour. The script resolves all three to a real RGB (theme
+colours with the workbook's own theme: Excel 2007's red is not today's) and then
 classifies it **by hue (HSV)**, not by comparing specific codes:
 
-- **Green** (hue 80°–175°) → a preference, they *can* work.
-- **White or very light grey** (saturation < 12%) → no colour, free.
+- **Green** (hue 75°–175°) → a preference, they *can* work.
+- **White or light grey** (saturation < 2%) → no colour, free. It used to be 12%,
+  and Excel's palest blues ("Lighter 80%") passed for white.
 - **Any other colour** → blocked.
 
 This is deliberate: the sheets contain **four different greens** (`00FF00`,

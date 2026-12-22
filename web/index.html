@@ -351,8 +351,8 @@ let kept = true, printing = false, running = false;
 // ---- the month -------------------------------------------------------------
 const length = () => new Date(s.year, s.month, 0).getDate();
 const weekday = d => new Date(s.year, s.month - 1, d).getDay();
-const eve = d => s.eves && !s.holidays.includes(d) &&
-  (s.holidays.includes(d + 1) || (s.next_holiday && d === length()));
+const eve = d => s.eves && !s.holidays.includes(d) &&      // the 31st may be left from a longer month
+  (d < length() ? s.holidays.includes(d + 1) : s.next_holiday);
 const rest = d => [0, 6].includes(weekday(d)) || s.holidays.includes(d) || eve(d);
 const title = m => L(`${MONTHS[m.month - 1]} ${m.year}`, `${MONTHS[m.month - 1].toLowerCase()} de ${m.year}`);
 const called = i => s.people[i].name.trim() || `${L("Person", "Persona")} ${i + 1}`;
@@ -764,8 +764,8 @@ async function check() {
   try {
     const a = await ask("check", question());
     if (about === s && !running) { answer = a; report(); }
-  } catch (e) { if (!running) trouble(e); }
-  checking = false;
+  } catch (e) { if (!running && e !== "cancelled") trouble(e); }     // cancelled: another tab changed it
+  finally { checking = false; }
 }
 
 // One long job at a time, with the page locked and a way out.  Gives the

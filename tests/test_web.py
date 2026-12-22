@@ -21,6 +21,8 @@ import unittest
 import unittest.mock
 
 import openpyxl
+from openpyxl.styles import PatternFill
+from openpyxl.styles.colors import Color
 
 import common
 from common import R
@@ -290,6 +292,19 @@ class AfterItIsMade(Bridge):
         self.assertEqual([sorted(x) for x in self.moved(m, out)],
                          [[29, 30], [29, 30], [], []])
         self.assertEqual(len(out["close"]), 2)
+
+    def test_a_new_must_work_day_next_to_a_shift_takes_no_rest_away(self):
+        # the new day made it look as if the old rota already had less rest,
+        # and then others lost theirs to save a couple of moves
+        m = self.ten()
+        for i in range(4):
+            people = [dict(p) for p in m["people"]]
+            days = people[i]["days"]
+            people[i]["must"] = [next(d + 1 for d in days if 9 < d < 28)]
+            changed = dict(m, people=people)
+            out = self.ask("make", dict(changed, update=True))
+            self.assert_obeys(changed, out)
+            self.assertEqual(out["close"], [])
 
     def test_a_day_that_needs_more_people_after_all(self):
         m = self.ten()
@@ -561,6 +576,78 @@ class Files(Bridge):
         notes = " ".join(out["notes"])
         self.assertIn("'Hoja1' was read as June 2026", notes)
         self.assertIn("3 shifts already written", notes)
+
+    def first(self, wb):
+        """The first person of a workbook with a single month."""
+        (m,) = self.open(wb)["months"]
+        return m["people"][0]
+
+    def test_the_palest_colours_are_colours(self):
+        # "Lighter 80%" blue was taken for white: a day off nobody saw
+        wb = common.book()
+        for d, colour in enumerate(("DAE3F3", "DEEBF7", "E4DFEC", "E2EFDA",
+                                    "EBF1DE", "FFFFFF", "F2F2F2", "D0CECE"), 1):
+            wb.active.cell(common.row(0), common.col(d)).fill = PatternFill(
+                "solid", fgColor="FF" + colour)
+        p = self.first(wb)
+        self.assertEqual((p["off"], p["like"]), ([1, 2, 3], [4, 5]))
+
+    def test_the_colours_of_an_older_excel(self):
+        # its own theme is in the file: its orange was read as today's green,
+        # and holidays in its red as days like any other.  openpyxl saves with
+        # the theme of Excel 2007.
+        wb = common.book()
+        ws = wb.active
+        ws.cell(common.row(0), common.col(3)).fill = PatternFill(
+            "solid", fgColor=Color(theme=9))
+        ws.cell(common.LETTER_ROW, common.col(8)).fill = PatternFill(
+            "solid", fgColor=Color(theme=5))
+        (m,) = self.open(wb)["months"]
+        self.assertEqual(m["holidays"], [8])
+        self.assertEqual((m["people"][0]["off"], m["people"][0]["like"]), ([3], []))
+
+    def test_a_merged_absence_is_every_day_of_it(self):
+        wb = common.book(blocked=[(0, 5)])
+        r = common.row(0)
+        wb.active.merge_cells(start_row=r, end_row=r, start_column=common.col(5),
+                              end_column=common.col(12))
+        self.assertEqual(self.first(wb)["off"], list(range(5, 13)))
+
+    def test_numbers_typed_as_text(self):
+        wb = common.book()
+        wb.active.cell(common.row(0), common.col(4)).value = "1"
+        wb.active.cell(common.row(0), 1).value = "6"
+        p = self.first(wb)
+        self.assertEqual((p["must"], p["shifts"]), ([4], 6))
+        wb.active.cell(common.row(0), 1).value = 6.5       # left for the person to say
+        self.assertIsNone(self.first(wb)["shifts"])
+
+    def test_totals_after_the_days_are_not_the_shifts_due(self):
+        for title in ("TURNOS ESTE MES", "Shifts so far", "TOTAL TURNOS"):
+            wb = common.book()
+            wb.active.cell(common.DAY_ROW, common.col(32)).value = title
+            wb.active.cell(common.row(0), common.col(32)).value = 2
+            self.assertEqual(self.first(wb)["shifts"], 6, title)
+
+    def test_tabs_numbered_by_month(self):
+        for name in ("06 Junio 2026", "06 Junio 26", "Junio 26", "6. June 2026"):
+            wb = common.book()
+            wb.active.title = name
+            (m,) = self.open(wb)["months"]
+            self.assertEqual((m["year"], m["month"]), (2026, 6), name)
+
+    def test_there_is_no_31_june(self):
+        # the page stopped with an unexpected error
+        wb = common.book(n_days=31, quota=1, ones=[(i, 31 - i) for i in range(12)],
+                         blocked=[(5, 31)])
+        out = self.open(wb)
+        (m,) = out["months"]
+        self.assertEqual((m["made"], m["people"][0]["days"], m["people"][5]["off"]),
+                         (True, [], []))
+        self.assertIn("June 2026 has 30 days: the shifts in the columns after "
+                      "them (31) were left out.", out["notes"])
+        self.assertIn("Doctor 01 does 0 shifts and is due 1",
+                      self.ask("check", dict(m, earlier=[]))["broken"])
 
     def test_nothing_is_left_out_in_silence(self):
         wb = common.book("Mayo 26", n_days=31, names=["Ana", "Ana"])

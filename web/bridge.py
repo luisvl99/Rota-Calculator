@@ -620,8 +620,14 @@ def _make(m, progress):
     update = m.get("update", False)
     month = _read(m, update)
     # As main() does: a rota that already had less rest is updated with that
-    # same rest, or shifts nobody asked to move would have to.
-    gap = rota.rota_gap(*month[:2]) if update and m["relax"] else None
+    # same rest, or shifts nobody asked to move would have to.  Measured
+    # without the new 'Must work' days: one of them next to a shift is no reason
+    # to give anybody less rest while there is another way.
+    gap = None
+    if update and m["relax"]:
+        old = [dict(p, must=[d for d in p["must"] if d in p["days"]])
+               for p in m["people"]]
+        gap = rota.rota_gap(*_read(dict(m, people=old), True)[:2])
     pr = rota.Problem(*month, gap=gap, touchup=update)
     rota.GREEN_BONUS = rota.GREEN_LEVELS[m["wishes"]]
     # NORMAL is rota.py's own setting
@@ -793,16 +799,19 @@ def _month_from(sheet, when, rules, is_last, notes):
     `notes`."""
     quota = [sheet.quota[r] for r in sheet.rows]
     ones = [sheet.fixed[r] for r in sheet.rows]
+    # Many keep 31 columns all year round: there is no 31 June
+    real = set(range(1, calendar.monthrange(*when)[1] + 1))
     loose = any(sheet.fixed[r] - sheet.agreed[r] for r in sheet.rows)
     full = any(ones) and all(len(x) == q for x, q in zip(ones, quota))
     m = dict(DEFAULTS, year=when[0], month=when[1],
-             holidays=sorted(sheet.holidays))
+             holidays=sorted(sheet.holidays & real))
     # Is it a finished rota, or a month to do with some shifts written in?
     # Past months count as finished: what they did is what counts.
     m["made"] = full or (loose and not is_last)
     m.update(rules or {})
     try:
-        m["need"] = {str(d): x for d, x in sheet.should_row_values().items()}
+        m["need"] = {str(d): x for d, x in sheet.should_row_values().items()
+                     if d in real}
     except ValueError as e:
         why = _say(str(e))
         notes.append(_both(
@@ -811,13 +820,22 @@ def _month_from(sheet, when, rules, is_last, notes):
             "han dejado fuera: %s" % (_in_spanish(m), SPANISH[why][:1].lower()
                                        + SPANISH[why][1:])))
     m["people"] = []
+    lost = set().union(*ones) - real
+    if lost:
+        what = (_title(m), len(real), ", ".join(map(str, sorted(lost))))
+        notes.append(_both(
+            "%s has %d days: the shifts in the columns after them (%s) were "
+            "left out." % what, "%s tiene %d días: los turnos de las columnas "
+            "que sobran (%s) se han dejado fuera."
+            % ((_in_spanish(m).capitalize(),) + what[1:])))
     for r, q, x in zip(sheet.rows, quota, ones):
-        veto = sheet.vetoes[r]
-        must = (sheet.agreed[r] if m["made"] else x) - veto
+        x, veto = x & real, sheet.vetoes[r] & real
+        must = (sheet.agreed[r] & real if m["made"] else x) - veto
         days = x if m["made"] else set()
         off = {d for d, k in sheet.state[r].items()
-               if k == rota.BLOCKED and d not in must} | veto
-        like = {d for d, k in sheet.state[r].items() if k == rota.GREEN}
+               if k == rota.BLOCKED and d in real - must} | veto
+        like = {d for d, k in sheet.state[r].items()
+                if k == rota.GREEN and d in real}
         m["people"].append({
             "name": sheet.names[r],
             "shifts": len(days) if q is None and m["made"] else q,
