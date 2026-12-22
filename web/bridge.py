@@ -37,7 +37,8 @@ A month, as the page sends it and as `open_file` gives it back:
 of day (rota.BLOCKS), or null; OTHER is whatever is known only as a total.  To
 check or make a month, the page adds "earlier": the months before it, in order.
 To make it, also "update": true to change the rota there is as little as
-possible, or "seed": a number, to get a different one.
+possible, or "seed": a number, to get a different one.  "asked", if it is there,
+is the "gap" that rota was made with.
 
 Everything is said in English, and each answer brings "es" with it: {what it
 says: the same in Spanish}.  The page shows one or the other.
@@ -54,6 +55,7 @@ import re
 from types import SimpleNamespace
 
 import openpyxl
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, PatternFill
 
 import rota
@@ -358,7 +360,9 @@ def _of_month(m, text):
 
 
 def _clean(name):
-    return " ".join(name.split())
+    """Pasted text may bring characters nobody sees and no workbook takes."""
+    return " ".join(ILLEGAL_CHARACTERS_RE.sub(
+        "", re.sub(r"\s", " ", name)).split())
 
 
 def _name_mistakes(people):
@@ -622,9 +626,10 @@ def _make(m, progress):
     # As main() does: a rota that already had less rest is updated with that
     # same rest, or shifts nobody asked to move would have to.  Measured
     # without the new 'Must work' days: one of them next to a shift is no reason
-    # to give anybody less rest while there is another way.
+    # to give anybody less rest while there is another way.  Nor when the rota is
+    # updated because more rest is asked for now.
     gap = None
-    if update and m["relax"]:
+    if update and m["relax"] and m.get("asked", m["gap"]) >= m["gap"]:
         old = [dict(p, must=[d for d in p["must"] if d in p["days"]])
                for p in m["people"]]
         gap = rota.rota_gap(*_read(dict(m, people=old), True)[:2])
@@ -844,9 +849,25 @@ def _month_from(sheet, when, rules, is_last, notes):
     return m
 
 
+def _load(data):
+    """(workbook, does it need results it has not got?).  Excel saves the result
+    of each formula next to it, and that is what is read.  Other programs save
+    none: then the formulas stay, and only matter if they are not totals, which
+    nobody reads."""
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    # _cells: iter_rows() would create every empty cell down to the last row
+    formulas = {(ws.title, at): str(c.value) for ws in wb.worksheets
+                for at, c in ws._cells.items() if c.data_type == "f"}
+    if formulas:
+        solved = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        if any(solved[name].cell(*at).value is not None for name, at in formulas):
+            return solved, False
+    return wb, not all(re.search("SUM|COUNT", x) for x in formulas.values())
+
+
 def _open(data, filename, today):
     try:
-        wb = openpyxl.load_workbook(io.BytesIO(data))
+        wb, unsolved = _load(data)
     except Exception:          # openpyxl raises a different one for each kind of bad file
         return {"problems": [_both(
             "%s couldn't be opened. It has to be an Excel workbook (.xlsx)."
@@ -855,6 +876,13 @@ def _open(data, filename, today):
     rota.MANUAL_HOLIDAYS, rota.LAST_DAY_IS_PRE_HOLIDAY = {}, {}
     rota.DEFAULT_YEAR, rota.MANUAL_SHEET_DATE = None, {}
     found, notes, last = {}, [], None
+    if unsolved:
+        notes.append(_both(
+            "The formulas in %s have no saved results, so they can't be read. "
+            "Open it in Excel, save it and open it here again."
+            % filename, "Las fórmulas de %s no tienen guardado el resultado, así "
+            "que no se pueden leer. Ábrelo en Excel, guárdalo y vuelve a "
+            "abrirlo aquí." % filename))
     for name in wb.sheetnames:
         try:
             sheet, when, guessed = _dated(wb, name, filename, last, today)

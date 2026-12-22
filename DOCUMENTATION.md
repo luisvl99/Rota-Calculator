@@ -141,7 +141,7 @@ in September, October and whatever comes next.
 
 | What | How it finds it |
 |---|---|
-| Day grid | Looks for the row with consecutive `1, 2, 3, …` (28 or more) |
+| Day grid | Looks for the row with consecutive `1, 2, 3, …` (28 or more). The numbers can be text, or dates that show as their day. Chart tabs are not sheets |
 | Names | The column immediately left of day 1 |
 | Monthly quota | The nearest column titled `TURNOS`, `NÚMERO`, `PREFERENCIA(S)` or `SHIFTS` (in the day-number row or the letter row), first left of the names, then right of the last day (there, not one that also says `TOTAL`, `ESTE MES` or `HASTA AHORA`: those are totals). With no such title, the column left of the names. `verify.py` finds it with its own code, which does not skip the totals |
 | Days of the week | The letter row `L M X J V S D` above the numbers, checked against the real date when the sheet name gives the month and year. If the row does not exist (as in Junio), it works them out from the real date |
@@ -472,6 +472,10 @@ takes the attempt that broke the coverage **least** (`anneal` and `solve` return
 it as a third value, `nearest`) and says which days came out wrong, how many
 people were on them and which were hand-written. If many days fail at once, what
 fell short is the search, and that is when raising `QUALITY` is the right move.
+
+A touch-up starts cold, so as to move little, and can get stuck next to the rota
+it started from. Only when no attempt finds anything, `solve` makes as many again
+starting hot, before the gap is lowered.
 
 ### The case of the already-full sheet
 
@@ -823,7 +827,8 @@ work: browsers refuse to run `worker.js` that way.
   row of day numbers are skipped; a month that cannot be read is left out and
   the page says why. If the tab's name lacks the month or the year, they are
   worked out from the weekday letters, and the page says which ones it took. A
-  'Should' row fills in the row "People needed".
+  'Should' row fills in the row "People needed". Formulas are read by the results
+  Excel saved with them; if one that matters has none, the page says so.
 - **The rota on screen is always judged, never believed.** The page runs
   `rota.verify` on it after every change, and on one that comes from a file, and
   says what it breaks. A change that breaks nothing needs nothing done.
@@ -833,7 +838,10 @@ work: browsers refuse to run `worker.js` that way.
   stay put and as few shifts as possible move. Those are ringed in the table and
   listed by person. "Try another" and "Make a new one" start from zero instead,
   with a random seed. "Previous rota" goes back one rota, and pressed again it
-  returns.
+  returns. If more rest was asked for after making the rota, "Update rota" is
+  offered too, and aims for it.
+- **On a touch screen** a day is marked with a tap, never on first contact: it may
+  be the start of a scroll.
 - **How the shifts are shared** has the same numbers as the report's SHARE BY
   BLOCK: what each person has done, this month and before, next to their fair
   share.

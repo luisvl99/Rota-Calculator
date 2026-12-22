@@ -630,6 +630,14 @@ def _is_one(v):
     return v == 1 or (isinstance(v, str) and v.strip() == "1")
 
 
+def _is_day(v, day):
+    """Is `v` the title of that day's column?  A number, the same typed as
+    text, or a date that Excel shows as its day."""
+    if isinstance(v, str):
+        return re.fullmatch(r"\s*0?%d\s*" % day, v) is not None
+    return (v.day if isinstance(v, _dt.date) else v) == day
+
+
 class NotAMonth(ValueError):
     """The sheet has no usable grid of days: a cover page, a summary...
 
@@ -660,12 +668,14 @@ class Sheet:
     def _locate_grid(self):
         """Finds the row with the consecutive day numbers 1, 2, 3, ..."""
         ws = self.ws
+        if ws not in self.wb.worksheets:
+            raise NotAMonth("'%s' is a chart, not a sheet" % self.name)
         best = None
         for r in range(1, min(12, ws.max_row) + 1):
             for c0 in range(1, min(8, ws.max_column) + 1):
                 n = 0
                 while (c0 + n <= ws.max_column
-                       and ws.cell(row=r, column=c0 + n).value == n + 1):
+                       and _is_day(ws.cell(row=r, column=c0 + n).value, n + 1)):
                     n += 1
                 if n >= 28 and (best is None or n > best[2]):
                     best = (r, c0, n)
@@ -715,7 +725,8 @@ class Sheet:
         empty = 0
         while r <= ws.max_row and empty < 3:
             v = ws.cell(row=r, column=self.name_col).value
-            if v is None or not str(v).strip():
+            # 0 is what ='May'!B9 gives when that cell is empty
+            if v in (None, 0) or not str(v).strip():
                 empty += 1
                 r += 1
                 continue
@@ -1913,19 +1924,27 @@ def anneal(pr, st, rng, iterations, t0=2.5, t1=0.02, log=None):
 def solve(pr, seed, restarts, iterations, verbose=True):
     """Returns (days, value, nearest).  `nearest` is the attempt that came
     closest to squaring up the coverage; it is used to explain the failure when
-    there is no valid solution."""
+    there is no valid solution.
+
+    Touching up starts cold, to stay near the rota there is, and can be unable
+    to leave it.  Only if nothing came out are there as many attempts again,
+    hot enough (against CHANGE_PENALTY) to get anywhere."""
     best, best_val = None, float("inf")
     nearest_best = None
-    for k in range(restarts):
+    for k in range(restarts * (2 if pr.touchup else 1)):
+        if k == restarts and best is not None:
+            break
         rng = random.Random(seed + 1000 * k)
         st = State(pr)
         try:
             initial_solution(pr, st, rng)
         except RuntimeError as e:
             if verbose:
-                print("   attempt %d/%d -> %s" % (k + 1, restarts, e))
+                print("   attempt %d/%d -> %s"
+                      % (k % restarts + 1, restarts, e))
             continue
-        days, val, nearest = anneal(pr, st, rng, iterations)
+        days, val, nearest = anneal(pr, st, rng, iterations,
+                                    t0=2.5 if k < restarts else 200)
         if val < float("inf"):
             # final polish: only moves that improve
             st.load_days(days)
@@ -1935,7 +1954,7 @@ def solve(pr, seed, restarts, iterations, verbose=True):
                 days, val = days2, val2
         if verbose:
             print("   attempt %d/%d -> %s" %
-                  (k + 1, restarts,
+                  (k % restarts + 1, restarts,
                    ("objective %.3f" % val) if val < float("inf")
                    else "no valid solution"))
         if nearest_best is None or nearest[0] < nearest_best[0]:

@@ -336,7 +336,8 @@ soon.setDate(1); soon.setMonth(soon.getMonth() + 1);
 // screen, `s`.  People: {name, shifts, marks: {day: "off"}, days: [their shifts
 // in the rota] or null, was: [the same in the rota before it] or null, before:
 // {THU: 2} or null}.  `made`: there is a rota; `updated`: it is the one before
-// with a few shifts moved.  bridge.py documents the rest, which is what it
+// with a few shifts moved; `asked`: the rest (gap) it was made with, if it was
+// made here, and `had`: the same for `was`.  bridge.py documents the rest, which is what it
 // gets.  `unsaved`: is there anything no file has yet?
 const month = (rest = {}) => ({
   year: soon.getFullYear(), month: soon.getMonth() + 1, holidays: [], eves: true,
@@ -410,8 +411,8 @@ function build() {
     const drop = el("button", { type: "button", className: "drop", title: L("Remove", "Quitar"),
                                 "aria-label": `${L("Remove", "Quitar")} ${called(i)}` }, "×");
     drop.onclick = () => {
-      if ((p.days || Object.keys(p.marks).length) && 
-          !confirm(L(`Remove ${called(i)} and their days?`, `¿Quitar a ${called(i)} y sus días?`))) return;
+      if ((p.days || Object.keys(p.marks).length || Object.values(p.before ?? {}).some(Boolean)) &&
+          !confirm(L(`Remove ${called(i)} and everything entered for them?`, `¿Quitar a ${called(i)} y todo lo que has escrito de esa persona?`))) return;
       s.people.splice(i, 1);
       changed(); build(); $("add").focus();
     };
@@ -453,10 +454,12 @@ function build() {
 
 // Is the rota on screen one that no longer fits, or never did?
 const wrong = () => s.made && !!(answer?.broken?.length || answer?.problems.length);
+// Was more rest asked for after making it?  It is still a good rota, but an update may help.
+const tighter = () => s.made && s.asked < s.gap && !!answer?.close?.length;
 function offerButtons() {
   $("make").textContent = s.made ? L("Update rota", "Actualizar cuadrante") : L("Make rota", "Hacer cuadrante");
-  $("again").textContent = wrong() ? L("Make a new one", "Hacer uno nuevo") : L("Try another", "Probar otro");
-  $("make").hidden = running || (s.made && !wrong());
+  $("again").textContent = wrong() || tighter() ? L("Make a new one", "Hacer uno nuevo") : L("Try another", "Probar otro");
+  $("make").hidden = running || (s.made && !wrong() && !tighter());
   $("again").hidden = $("print").hidden = running || !s.made;
   $("back").hidden = running || !s.made || !s.people.some(p => p.was);
   $("cancel").hidden = $("progress").hidden = !running;
@@ -538,6 +541,7 @@ function add(name = "") {
 
 // ---- painting --------------------------------------------------------------
 let stroke = null, from = null;     // what this click or drag is painting, and its last cell
+let tap = false;                    // a finger is down, and it may still be to scroll
 const brush = () => document.querySelector("[name=brush]:checked").value;
 const place = e => { const c = e.target.closest("[data-d]"); return c && [+c.dataset.i, +c.dataset.d]; };
 const toggle = (i, d, mark) => s.people[i].marks[d] === mark ? "" : mark;
@@ -550,7 +554,8 @@ function paint(i, d, mark) {
 }
 $("grid").onpointerdown = e => {
   const at = place(e);
-  if (!at || e.button) return;
+  tap = !!at && e.pointerType !== "mouse";
+  if (!at || e.button || tap) return;
   stroke = toggle(...at, brush());
   from = at;
   paint(...at, stroke);
@@ -566,7 +571,13 @@ $("grid").onpointerover = e => {
     paint(i + Math.round(down * k / steps), d + Math.round(along * k / steps), stroke);
   from = at;
 };
-onpointerup = onpointercancel = () => stroke = null;
+$("grid").onclick = e => {
+  const at = place(e);
+  if (at && tap) paint(...at, toggle(...at, brush()));
+  tap = false;
+};
+onpointerup = () => stroke = null;
+onpointercancel = () => { stroke = null; tap = false; };     // it was to scroll
 
 $("grid").onkeydown = e => {
   const at = place(e);
@@ -634,6 +645,7 @@ $("rules").oninput = e => {
   s.eves = $("eves").checked; s.next_holiday = $("next_holiday").checked;
   offer(); changed(); build();
 };
+$("year").onchange = () => $("year").value = s.year;       // left half typed
 
 // ---- the solver, in worker.js ----------------------------------------------
 let worker = null, last = 0;
@@ -712,11 +724,12 @@ function tell() {
     : [...list.slice(0, n).map(tr), L(`And ${list.length - n} more like these.`, `Y ${list.length - n} más como estas.`)];
   if (!s.people.length) return say("", L("Add the people who share the shifts, or look at the example.",
     "Añade a las personas que se reparten los turnos, o mira el ejemplo."));
+  const how = L("Update rota moves as few shifts as it can. Make a new one starts again.",
+                "«Actualizar cuadrante» mueve los menos turnos posibles. «Hacer uno nuevo» empieza de cero.");
   if (answer?.broken?.length) return say("bad", L("This rota doesn't meet what you ask for now:", "Este cuadrante no cumple lo que pides ahora:"),
     ...few(answer.broken),
     ...(answer.problems.length ? [L("No other rota can either:", "Ningún otro puede cumplirlo:"), ...few(answer.problems)]
-      : [L("Update rota moves as few shifts as it can. Make a new one starts again.",
-           "«Actualizar cuadrante» mueve los menos turnos posibles. «Hacer uno nuevo» empieza de cero.")]));
+      : [how]));
   if (answer?.problems.length) return say("bad", ...few(answer.problems));
   if (answer?.broken) {
     const moved = s.updated ? moves() : [];
@@ -724,6 +737,7 @@ function tell() {
       L(`The rota is ready and meets every rule${answer.close.length ? " but one" : ""}: ${shifts(answer.total)} for ${people(s.people.length)}.`,
         `El cuadrante está listo y cumple todas las reglas${answer.close.length ? " menos una" : ""}: ${shifts(answer.total)} para ${people(s.people.length)}.`),
       ...(answer.close.length ? [L("These shifts are closer together than you asked:", "Estos turnos están más juntos de lo que pediste:"), ...few(answer.close, 6)] : []),
+      ...(tighter() ? [how] : []),
       ...(moved.length ? [L(`Compared with the previous rota, ${moved.length} of ${people(s.people.length)} change:`,
         `Cambios respecto al cuadrante anterior, en ${moved.length} de ${people(s.people.length)}:`), ...moved] : []));
   }
@@ -804,6 +818,7 @@ async function make(update) {
   if (out.days) {
     s.people.forEach((p, i) => { p.was = s.made ? p.days : null; p.days = out.days[i]; });
     s.updated = update;
+    s.had = s.asked; s.asked = s.gap;
     s.made = book.unsaved = true;
     keep(); build();
   }
@@ -813,6 +828,7 @@ $("make").onclick = () => make(s.made);
 $("again").onclick = () => make(false);
 $("back").onclick = () => {                        // and back again, pressed twice
   for (const p of s.people) [p.days, p.was] = [p.was ?? [], p.days];
+  [s.asked, s.had] = [s.had, s.asked];
   changed(); build();
 };
 $("cancel").onclick = () => stop("cancelled");

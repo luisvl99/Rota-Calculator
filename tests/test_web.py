@@ -19,8 +19,10 @@ import re
 import sys
 import unittest
 import unittest.mock
+import zipfile
 
 import openpyxl
+from openpyxl.chart import BarChart
 from openpyxl.styles import PatternFill
 from openpyxl.styles.colors import Color
 
@@ -334,6 +336,30 @@ class AfterItIsMade(Bridge):
         self.assertGreater(sum(map(len, self.moved(m, out))), 20)
         self.assertEqual(self.ask("make", dict(m, seed=5))["days"], out["days"])
 
+    def test_an_update_that_is_hard_to_reach(self):
+        # there is a rota with 8 cells changed, and it said there was none
+        shifts = [[1, 4, 12, 16, 22, 29], [1, 8, 13, 17, 31], [3, 6, 15, 22, 30],
+                  [8, 12, 16, 26, 30], [2, 5, 9, 15, 29], [2, 9, 13, 17, 31]]
+        off = [[], [16, 17], [], [2], [11, 14], [8, 29]]
+        m = month([person("P%d" % i, len(d), off=o, days=d)
+                   for i, (d, o) in enumerate(zip(shifts, off))],
+                  month=8, holidays=[13, 16, 17], next_holiday=True,
+                  weekday=(0, 2), special=(2, 2), need={"23": 0, "6": 1},
+                  relax=False)
+        out = self.ask("make", dict(m, update=True))
+        self.assert_obeys(m, out)
+        self.assertLessEqual(sum(map(len, self.moved(m, out))), 12)
+
+    def test_more_rest_asked_for_after_making_it(self):
+        m = month([person("P%d" % i, 5) for i in range(6)], gap=1)
+        out = self.ask("make", m)
+        m = dict(m, made=True, gap=3, people=[
+            dict(p, days=d) for p, d in zip(m["people"], out["days"])])
+        self.assertTrue(self.ask("check", m)["close"])
+        # updated because of that, everybody gets it
+        out = self.ask("make", dict(m, asked=1, update=True))
+        self.assertEqual((out["problems"], out["close"]), ([], []))
+
     def test_how_much_wishes_count_and_how_long_it_searches(self):
         # P1 to P3 only wish for weekends, which have to be shared out
         weekends = [d for d in range(1, 31) if calendar.weekday(2026, 11, d) >= 5]
@@ -477,6 +503,10 @@ class Files(Bridge):
             out = self.open(self.save(*months, spanish=spanish))
             self.assertEqual((out["problems"], out["notes"]), ([], []))
             self.assertEqual(out["months"], months)
+        # pasted names may bring characters that no workbook takes
+        odd = month([person("Ana\x07\x0bGil", 1)])
+        self.assertEqual(self.first(openpyxl.load_workbook(io.BytesIO(
+            self.save(odd))))["name"], "Ana Gil")
         # Excel must not work a name out as a formula
         wb = openpyxl.load_workbook(io.BytesIO(self.save(*months)))
         self.assertEqual(wb["October 2026"]["B4"].data_type, "s")
@@ -648,6 +678,58 @@ class Files(Bridge):
                       "them (31) were left out.", out["notes"])
         self.assertIn("Doctor 01 does 0 shifts and is due 1",
                       self.ask("check", dict(m, earlier=[]))["broken"])
+
+    def test_a_chart_in_its_own_tab(self):
+        wb = common.book()
+        wb.create_chartsheet("Chart", 0).add_chart(BarChart())
+        self.assertEqual(self.first(wb)["name"], "Doctor 01")
+
+    def test_the_row_of_days_as_dates_or_as_text(self):
+        for title in (str, "{:02d}".format, lambda d: datetime.datetime(2026, 6, d)):
+            wb = common.book()
+            for d in range(1, 31):
+                wb.active.cell(common.DAY_ROW, common.col(d)).value = title(d)
+            (m,) = self.open(wb)["months"]
+            self.assertEqual((m["month"], len(m["people"])), (6, 12))
+
+    def test_formulas_are_read_by_their_results(self):
+        wb = common.book()
+        ws = wb.active
+        ws.cell(common.row(0), 2).value = "='May'!B4"
+        ws.cell(common.row(0), 1).value = "=2+3"
+        ws.cell(common.row(11), 2).value = "='May'!B99"    # empty there: gives 0
+        for d in range(2, 31):
+            ws.cell(common.DAY_ROW, common.col(d)).value = "=C3+%d" % (d - 1)
+        out = self.open(wb)                                # nobody worked them out
+        self.assertIn("no month", out["problems"][0])
+        self.assertIn("have no saved results", out["problems"][1])
+        totals = common.book()                             # those are not needed
+        totals.active.cell(common.row(12), common.col(1)).value = "=SUM(C4:C15)"
+        self.assertEqual(self.open(totals)["notes"], [])
+        # openpyxl cannot save results, so they go in by hand, as Excel does
+        f = io.BytesIO()
+        wb.save(f)
+        done = io.BytesIO()
+        with zipfile.ZipFile(f) as old, zipfile.ZipFile(done, "w") as new:
+            for name in old.namelist():
+                data = old.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    def result(k):
+                        x = k.group(2).decode()
+                        kind, x = {"'May'!B4": (b' t="str"', "Ana"), "2+3": (b"", 5),
+                                   "'May'!B99": (b"", 0)}.get(
+                            x) or (b"", 1 + int(x.split("+")[1]))
+                        return (k.group(1) + kind + b"><f>" + k.group(2)
+                                + b"</f><v>%s</v></c>" % str(x).encode())
+                    data, n = re.subn(rb"(<c [^>]*?)><f>([^<]*)</f><v ?/?>(?:</v>)?</c>",
+                                      result, data)
+                    self.assertEqual(n, 32)
+                new.writestr(name, data)
+        out = self.open(done.getvalue())
+        self.assertEqual((out["problems"], out["notes"]), ([], []))
+        people = out["months"][0]["people"]
+        self.assertEqual((people[0]["name"], people[0]["shifts"], len(people)),
+                         ("Ana", 5, 11))
 
     def test_nothing_is_left_out_in_silence(self):
         wb = common.book("Mayo 26", n_days=31, names=["Ana", "Ana"])
